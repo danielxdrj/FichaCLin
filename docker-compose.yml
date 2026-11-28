@@ -1,8 +1,9 @@
 # Stack do Fichaclin (ADR-002): a MESMA estrutura roda localmente e na VPS (Portainer).
 #
 #   web     Caddy: HTTPS, front (build do Vite) e proxy de /api → api
-#   api     backend Node (papel fichaclin_app, sujeito ao RLS)
+#   api     backend Node (papel fichaclin_app, sujeito ao RLS). NÃO recebe a credencial do dono do banco.
 #   migrate job que aplica as migrações com o papel dono e termina antes da api subir
+#           (também é o container para rodar os CLIs de operação: user:create, reset-link)
 #   db      PostgreSQL 16, só na rede interna (sem porta pública)
 #   backup  dump diário criptografado, enviado para fora da VPS
 #
@@ -12,15 +13,25 @@
 
 name: fichaclin
 
+# Variáveis da API em execução: só o papel da aplicação.
 x-api-env: &api-env
   NODE_ENV: production
   API_PORT: "3333"
   DATABASE_URL: postgres://fichaclin_app:${APP_DB_PASSWORD:?defina APP_DB_PASSWORD}@db:5432/fichaclin
-  DATABASE_OWNER_URL: postgres://fichaclin_owner:${DB_OWNER_PASSWORD:?defina DB_OWNER_PASSWORD}@db:5432/fichaclin
-  APP_DB_PASSWORD: ${APP_DB_PASSWORD}
   COOKIE_SECURE: ${COOKIE_SECURE:-true}
+  PUBLIC_URL: ${PUBLIC_URL:-https://${SITE_ADDRESS:-localhost}}
+  # Chave para cifrar o segredo do 2FA. Formato: "id:<32 bytes em base64>". Em produção a API não sobe sem ela.
+  TOTP_ENC_KEYS: ${TOTP_ENC_KEYS:-}
   DPO_NAME: ${DPO_NAME:-Encarregado (a definir)}
   DPO_EMAIL: ${DPO_EMAIL:-encarregado@fichaclin.example}
+
+# Variáveis do job de migração e dos CLIs: papel dono (só aqui).
+x-migrate-env: &migrate-env
+  NODE_ENV: production
+  DATABASE_URL: postgres://fichaclin_app:${APP_DB_PASSWORD:?defina APP_DB_PASSWORD}@db:5432/fichaclin
+  DATABASE_OWNER_URL: postgres://fichaclin_owner:${DB_OWNER_PASSWORD:?defina DB_OWNER_PASSWORD}@db:5432/fichaclin
+  APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+  PUBLIC_URL: ${PUBLIC_URL:-https://${SITE_ADDRESS:-localhost}}
 
 services:
   db:
@@ -45,7 +56,7 @@ services:
       context: .
       dockerfile: deploy/api.Dockerfile
     command: ["node", "apps/api/dist/db/migrate.js"]
-    environment: *api-env
+    environment: *migrate-env
     depends_on:
       db:
         condition: service_healthy
@@ -59,6 +70,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+    # Sem saída para a internet: só fala com o banco e com o web. (Quando houver provedor de e-mail
+    # transacional, a api precisará de uma rede com saída — decisão D2 em docs/produto/AUDITORIA-E-PLANO.md.)
     networks: [backend, frontend]
 
   web:
@@ -79,7 +92,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    networks: [frontend]
+    networks: [frontend, edge]
 
   backup:
     image: fichaclin-backup:${FICHACLIN_VERSION:-local}
@@ -93,8 +106,9 @@ services:
       PGPASSWORD: ${DB_OWNER_PASSWORD}
       PGDATABASE: fichaclin
       TZ: America/Sao_Paulo
+      BACKUP_HOUR: ${BACKUP_HOUR:-3}
       AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
-      BACKUP_ALLOW_PLAINTEXT: ${BACKUP_ALLOW_PLAINTEXT:-0}
+      AGE_RECIPIENT_2: ${BACKUP_AGE_RECIPIENT_2:-}
       RCLONE_REMOTE: ${BACKUP_RCLONE_REMOTE:-}
       RCLONE_CONFIG_BACKUP_TYPE: ${BACKUP_RCLONE_TYPE:-}
       RCLONE_CONFIG_BACKUP_PROVIDER: ${BACKUP_RCLONE_PROVIDER:-}
@@ -107,12 +121,21 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # Fica "unhealthy" no Portainer se o último backup bem-sucedido tiver mais de 26 h.
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/backup.sh", "--check"]
+      interval: 30m
+      timeout: 10s
+      retries: 1
+      start_period: 2m
     networks: [backend, egress]
 
 networks:
   backend:
     internal: true # db, api, migrate e backup — sem saída para a internet
-  frontend: {}     # web ↔ api
+  frontend:
+    internal: true # web ↔ api — sem saída para a internet
+  edge: {}         # só o web: portas publicadas e emissão do certificado TLS
   egress: {}       # só o backup sai para a internet (envio para fora da VPS)
 
 volumes:

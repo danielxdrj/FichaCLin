@@ -3,17 +3,20 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
 import { SessionProvider } from './lib/session';
-import { applyTheme } from './lib/theme';
+import { AppearanceProvider } from './lib/appearance';
+import { ToastProvider } from './components/ui';
 import './styles/app.css';
 
-applyTheme();
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme());
-
+// A aparência guardada já foi aplicada por public/aparencia.js, antes de a página aparecer.
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <SessionProvider>
-        <App />
+        <AppearanceProvider>
+          <ToastProvider>
+            <App />
+          </ToastProvider>
+        </AppearanceProvider>
       </SessionProvider>
     </BrowserRouter>
   </StrictMode>,

@@ -1,7 +1,10 @@
 import {
-  cloneElement, isValidElement, useEffect, useId, useRef, useState,
-  type InputHTMLAttributes, type ReactElement, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
+  cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useRef, useState,
+  type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactElement, type ReactNode, type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
 } from 'react';
+import { createPortal } from 'react-dom';
+import { Icon } from './Icon';
 
 /**
  * Campo com rótulo ligado ao controle (htmlFor/id), dica e erro anunciados por leitores de tela
@@ -35,6 +38,20 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input className="input" {...props} />;
 }
 
+/** Senha com botão de mostrar/ocultar (o botão não sai do fluxo do formulário). */
+export function PasswordInput(props: InputHTMLAttributes<HTMLInputElement>) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="input-group">
+      <input className="input" {...props} type={show ? 'text' : 'password'} />
+      <button type="button" className="icon-btn reveal" onClick={() => setShow(!show)}
+        aria-label={show ? 'Ocultar senha' : 'Mostrar senha'} aria-pressed={show} title={show ? 'Ocultar senha' : 'Mostrar senha'}>
+        <Icon name={show ? 'eyeOff' : 'eye'} size={18} />
+      </button>
+    </div>
+  );
+}
+
 export function Select({ options, ...props }: SelectHTMLAttributes<HTMLSelectElement> & { options: (string | [string, string])[] }) {
   return (
     <select className="select" {...props}>
@@ -48,6 +65,31 @@ export function Select({ options, ...props }: SelectHTMLAttributes<HTMLSelectEle
 
 export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea className="textarea" {...props} />;
+}
+
+/**
+ * Botão com estado "processando": desabilita durante a ação (evita clique duplo que duplicaria
+ * registros imutáveis) e mostra o andamento sem mudar de tamanho de forma brusca.
+ */
+export function Button({
+  variant = 'default', size, busy, busyLabel, icon, block, children, className, disabled, ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: 'default' | 'primary' | 'ghost' | 'danger' | 'link';
+  size?: 'sm' | 'lg';
+  busy?: boolean;
+  busyLabel?: string;
+  icon?: string;
+  block?: boolean;
+}) {
+  const cls = ['btn', variant !== 'default' && `btn-${variant}`, size && `btn-${size}`, block && 'btn-block', className].filter(Boolean).join(' ');
+  // type="button" por padrão: um botão dentro de um formulário (ex.: num diálogo) não o envia por acidente.
+  // Botões de envio declaram type="submit".
+  return (
+    <button type="button" className={cls} disabled={disabled || busy} aria-busy={busy || undefined} {...rest}>
+      {busy ? <span className="spinner" aria-hidden="true" /> : icon ? <Icon name={icon} size={16} /> : null}
+      {busy && busyLabel ? busyLabel : children}
+    </button>
+  );
 }
 
 /**
@@ -69,21 +111,28 @@ export function Card({ title, actions, children, bodyClass }: { title?: ReactNod
   );
 }
 
+/** Interruptor. O rótulo é anunciado por leitores de tela e o foco aparece no trilho. */
 export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
-    <label className="toggle" aria-label={label} style={disabled ? { opacity: 0.45, pointerEvents: 'none' } : undefined}>
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-      <span />
-    </label>
+    <span className="toggle">
+      <input type="checkbox" role="switch" aria-label={label} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span aria-hidden="true" />
+    </span>
   );
 }
 
 export function ErrorAlert({ error }: { error: unknown }) {
   if (!error) return null;
-  return <div className="alert danger">{error instanceof Error ? error.message : String(error)}</div>;
+  return (
+    <div className="alert danger" role="alert">
+      <Icon name="alert" size={16} />
+      <span>{error instanceof Error ? error.message : String(error)}</span>
+    </div>
+  );
 }
 
 export function PageHead({ crumb, title, subtitle, actions }: { crumb?: ReactNode; title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
+  usePageTitle(typeof title === 'string' ? title : null);
   return (
     <>
       {crumb && <div className="breadcrumb">{crumb}</div>}
@@ -92,15 +141,18 @@ export function PageHead({ crumb, title, subtitle, actions }: { crumb?: ReactNod
           <h1>{title}</h1>
           {subtitle && <p>{subtitle}</p>}
         </div>
-        {actions && <div className="row">{actions}</div>}
+        {actions && <div className="row wrap">{actions}</div>}
       </div>
     </>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Componentes do design system (rodada de refinamento)
-// ---------------------------------------------------------------------------
+/** Título da aba do navegador (ajuda quem usa várias abas e leitores de tela). */
+export function usePageTitle(title: string | null) {
+  useEffect(() => {
+    if (title) document.title = `${title} · Fichaclin`;
+  }, [title]);
+}
 
 /** Seção plana com título — use no lugar de Card quando não há necessidade de moldura. */
 export function Section({ title, description, actions, children }: { title?: ReactNode; description?: ReactNode; actions?: ReactNode; children: ReactNode }) {
@@ -136,11 +188,12 @@ export function Status({ tone, children }: { tone: 'ok' | 'warn' | 'bad' | 'info
   return <span className={`status ${tone}`}>{children}</span>;
 }
 
-export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
+export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="empty-state">
       <strong>{title}</strong>
       {children && <span>{children}</span>}
+      {action}
     </div>
   );
 }
@@ -153,57 +206,132 @@ export function Loading({ label = 'Carregando…' }: { label?: string }) {
   );
 }
 
-/** Diálogo modal acessível: foco no primeiro campo/botão, Esc fecha, clique fora fecha. */
-export function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+/** Esqueleto de carregamento: mostra a forma do conteúdo em vez de uma tela vazia ou "Nenhum…". */
+export function Skeleton({ lines = 4, rows }: { lines?: number; rows?: boolean }) {
+  return (
+    <div className={`skeleton${rows ? ' rows' : ''}`} role="status" aria-live="polite" aria-label="Carregando">
+      {Array.from({ length: lines }, (_, i) => <i key={i} />)}
+    </div>
+  );
+}
+
+// :disabled também cobre campos desativados por um <fieldset disabled>.
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Diálogo modal acessível: prende o foco enquanto aberto, Esc fecha (só o de cima), devolve o foco ao sair.
+ * Foco inicial: elemento com data-autofocus, senão o 1º campo, senão o botão de cancelar (nunca a ação destrutiva).
+ * `closeOnBackdrop={false}` em formulários: um clique fora não descarta o que foi digitado.
+ */
+export function Modal({ title, onClose, children, footer, wide, closeOnBackdrop = true }: {
+  title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; closeOnBackdrop?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
   // onClose muda a cada renderização do pai; guardar numa ref evita refocar o 1º campo a cada tecla.
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    const first = ref.current?.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([data-close])');
+    const root = ref.current;
+    const first =
+      root?.querySelector<HTMLElement>('[data-autofocus]') ??
+      root?.querySelector<HTMLElement>('input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled)') ??
+      root?.querySelector<HTMLElement>('button[data-close]') ??
+      root?.querySelector<HTMLElement>(FOCUSABLE) ??
+      root;
     first?.focus();
     const onKey = (e: KeyboardEvent) => {
-      // Só o diálogo mais recente responde ao Esc (há confirmações abertas sobre outros diálogos).
       const dialogs = document.querySelectorAll('[role="dialog"]');
-      if (e.key === 'Escape' && dialogs[dialogs.length - 1] === ref.current) closeRef.current();
+      const isTop = dialogs[dialogs.length - 1] === ref.current;
+      if (!isTop) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeRef.current();
+      } else if (e.key === 'Tab' && ref.current) {
+        const items = Array.from(ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null);
+        if (!items.length) return;
+        const firstEl = items[0];
+        const lastEl = items[items.length - 1];
+        if (!ref.current.contains(document.activeElement)) {
+          // O foco escapou do diálogo (ex.: clique fora): volta para dentro.
+          e.preventDefault();
+          firstEl.focus();
+        } else if (e.shiftKey && document.activeElement === firstEl) {
+          e.preventDefault();
+          lastEl.focus();
+        } else if (!e.shiftKey && document.activeElement === lastEl) {
+          e.preventDefault();
+          firstEl.focus();
+        }
+      }
     };
     document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('keydown', onKey); previous?.focus(); };
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      previous?.focus();
+    };
   }, []);
-  return (
-    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" ref={ref}>
-        <div className="modal-head"><h2 id="modal-title">{title}</h2></div>
+  // Portal no <body>: o diálogo não fica dentro de formulários nem de áreas animadas/roláveis da página.
+  return createPortal(
+    <div className="modal-backdrop" onMouseDown={(e) => { if (closeOnBackdrop && e.target === e.currentTarget) onClose(); }}>
+      <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref} tabIndex={-1}>
+        <div className="modal-head">
+          <h2 id={titleId}>{title}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar"><Icon name="x" size={18} /></button>
+        </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
-/** Confirmação de ação destrutiva/sensível. */
-export function ConfirmDialog({ title, message, confirmLabel, danger, onConfirm, onCancel }: {
-  title: string; message: ReactNode; confirmLabel: string; danger?: boolean; onConfirm: () => void; onCancel: () => void;
+/** Confirmação de ação destrutiva/sensível. O foco começa em "Cancelar": um Enter acidental não confirma. */
+export function ConfirmDialog({ title, message, confirmLabel, danger, busy, onConfirm, onCancel }: {
+  title: string; message: ReactNode; confirmLabel: string; danger?: boolean; busy?: boolean; onConfirm: () => void; onCancel: () => void;
 }) {
   return (
     <Modal title={title} onClose={onCancel} footer={<>
-      <button type="button" className="btn" data-close onClick={onCancel}>Cancelar</button>
-      <button type="button" className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`} onClick={onConfirm}>{confirmLabel}</button>
+      <button type="button" className="btn" data-close data-autofocus onClick={onCancel}>Voltar</button>
+      <Button variant={danger ? 'danger' : 'primary'} busy={busy} onClick={onConfirm}>{confirmLabel}</Button>
     </>}>
-      <p className="muted">{message}</p>
+      <div className="muted">{message}</div>
     </Modal>
   );
 }
 
-/** Aviso curto e temporário após uma ação (feedback). */
-export function useToast() {
-  const [msg, setMsg] = useState<string | null>(null);
+// ---------------------------------------------------------------------------
+// Avisos temporários (feedback de ação): um só lugar na tela, para todas as páginas.
+// ---------------------------------------------------------------------------
+interface ToastMsg { id: number; text: string; tone: 'ok' | 'error' }
+const ToastCtx = createContext<((text: string, tone?: 'ok' | 'error') => void) | null>(null);
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [msg, setMsg] = useState<ToastMsg | null>(null);
+  const show = useCallback((text: string, tone: 'ok' | 'error' = 'ok') => setMsg({ id: Date.now(), text, tone }), []);
   useEffect(() => {
     if (!msg) return;
-    const t = setTimeout(() => setMsg(null), 3500);
+    const t = setTimeout(() => setMsg(null), 4000);
     return () => clearTimeout(t);
   }, [msg]);
-  const node = msg ? <div className="toast" role="status" aria-live="polite">{msg}</div> : null;
-  return { show: setMsg, node };
+  return (
+    <ToastCtx.Provider value={show}>
+      {children}
+      <div aria-live="polite" role="status">
+        {msg && (
+          <div key={msg.id} className={`toast${msg.tone === 'error' ? ' error' : ''}`}>
+            <Icon name={msg.tone === 'error' ? 'alert' : 'check'} size={16} /> {msg.text}
+          </div>
+        )}
+      </div>
+    </ToastCtx.Provider>
+  );
+}
+
+/** Mostra um aviso curto. `node` é mantido por compatibilidade (o aviso é desenhado pelo ToastProvider). */
+export function useToast() {
+  const show = useContext(ToastCtx);
+  return { show: (text: string | null, tone?: 'ok' | 'error') => { if (text) show?.(text, tone); }, node: null as ReactNode };
 }

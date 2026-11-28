@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
-import { api, patch, post } from '../lib/api';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { api, ApiError, patch, post } from '../lib/api';
+import { CANCEL_REASON_LABEL } from '../lib/format';
 import { useSession } from '../lib/session';
 import { Icon } from '../components/Icon';
+import { PatientPicker } from '../components/PatientPicker';
 import {
-  ConfirmDialog, EmptyState, ErrorAlert, Field, Input, Loading, Modal, PageHead, Segmented, Select, Status, Textarea, useToast,
+  Button, ConfirmDialog, EmptyState, ErrorAlert, Field, Input, Modal, PageHead, Segmented, Select, Skeleton, Status, Textarea, useToast,
 } from '../components/ui';
 
 // Valores fixos definidos no backend (routes/agenda.ts e migração 005).
 const KIND_LABEL: Record<string, string> = { consulta: 'Consulta', retorno: 'Retorno', compromisso: 'Compromisso', lembrete: 'Lembrete' };
 const STATUS_LABEL: Record<string, string> = {
-  agendado: 'Agendado', confirmado: 'Confirmado', concluido: 'Concluído', cancelado: 'Cancelado', faltou: 'Faltou',
+  agendado: 'Agendado', confirmado: 'Confirmado', concluido: 'Atendido', cancelado: 'Cancelado', faltou: 'Faltou',
 };
 const STATUS_TONE: Record<string, 'ok' | 'warn' | 'bad' | 'info' | 'off'> = {
   agendado: 'info', confirmado: 'ok', concluido: 'off', cancelado: 'bad', faltou: 'warn',
@@ -54,7 +56,8 @@ function readMode(): Mode {
 }
 
 export function AgendaPage() {
-  const { can, me } = useSession();
+  const { can, writable: clinicWritable } = useSession();
+  const [params, setParams] = useSearchParams();
   const [day, setDay] = useState(() => startOfDay(new Date()));
   const [mode, setModeState] = useState<Mode>(readMode);
   const [view, setView] = useState<View>('dia');
@@ -64,7 +67,33 @@ export function AgendaPage() {
   const [error, setError] = useState<unknown>(null);
   const [editing, setEditing] = useState<{ event: AgendaEvent | null; start?: Date } | null>(null);
   const toast = useToast();
-  const writable = can('patients:write') && me?.current?.billingStatus !== 'suspended';
+  const writable = can('patients:write') && clinicWritable;
+
+  // Atalhos do painel inicial abrem direto o formulário de novo compromisso (?novo=1).
+  useEffect(() => {
+    if (params.get('novo') === '1') {
+      if (writable) setEditing({ event: null });
+      setParams({}, { replace: true });
+    }
+  }, [params, setParams, writable]);
+
+  // Link direto para um compromisso (?data=AAAA-MM-DD&evento=id), usado pelo histórico das Automações.
+  useEffect(() => {
+    const d = params.get('data');
+    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      const [y, m, dd] = d.split('-').map(Number);
+      setDay(new Date(y, m - 1, dd));
+    }
+  }, [params]);
+  useEffect(() => {
+    const id = params.get('evento');
+    if (!id || !events) return;
+    const found = events.find((e) => e.id === id);
+    if (found) {
+      setEditing({ event: found });
+      setParams({}, { replace: true });
+    }
+  }, [params, events, setParams]);
 
   function setMode(m: Mode) {
     setModeState(m);
@@ -77,14 +106,18 @@ export function AgendaPage() {
     return { from: day, to: addDays(day, view === 'dia' ? 1 : 7) };
   }, [day, view, mode]);
 
+  // Só a resposta do pedido mais recente vale (trocar de dia rápido não deixa uma semana antiga na tela).
+  const latestLoad = useRef(0);
   const load = useCallback(async () => {
     setError(null);
+    const seq = ++latestLoad.current;
     try {
       const q = new URLSearchParams({ from: range.from.toISOString(), to: range.to.toISOString() });
       if (professionalId) q.set('professionalId', professionalId);
-      setEvents((await api<{ events: AgendaEvent[] }>(`/agenda?${q}`)).events);
+      const r = await api<{ events: AgendaEvent[] }>(`/agenda?${q}`);
+      if (seq === latestLoad.current) setEvents(r.events);
     } catch (err) {
-      setError(err);
+      if (seq === latestLoad.current) setError(err);
     }
   }, [range, professionalId]);
   useEffect(() => { setEvents(null); load(); }, [load]);
@@ -99,7 +132,7 @@ export function AgendaPage() {
       <PageHead
         title="Agenda"
         subtitle="Consultas, retornos e compromissos do consultório."
-        actions={writable && <button className="btn btn-primary" onClick={() => openNew()}>Novo compromisso</button>}
+        actions={writable && <Button variant="primary" icon="calendarPlus" onClick={() => openNew()}>Novo compromisso</Button>}
       />
 
       <div className="row wrap" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
@@ -127,7 +160,7 @@ export function AgendaPage() {
       </div>
 
       <ErrorAlert error={error} />
-      {!events ? <Loading /> : mode === 'lista' ? (
+      {!events ? <Skeleton rows lines={5} /> : mode === 'lista' ? (
         <AgendaList events={events} days={view === 'dia' ? [day] : Array.from({ length: 7 }, (_, i) => addDays(day, i))}
           hint={view === 'dia' && writable} onOpen={(e) => setEditing({ event: e })} />
       ) : (
@@ -173,14 +206,14 @@ function AgendaList({ events, days, hint, onOpen }: { events: AgendaEvent[]; day
                 <EmptyState title="Nenhum compromisso">{hint ? 'Use "Novo compromisso" para agendar.' : undefined}</EmptyState>
               ) : list.map((e) => (
                 <div key={e.id} className={`agenda-row ${e.status === 'cancelado' ? 'cancelled' : ''}`} role="button" tabIndex={0}
-                  onClick={() => onOpen(e)} onKeyDown={(k) => { if (k.key === 'Enter') onOpen(e); }}
+                  onClick={() => onOpen(e)} onKeyDown={(k) => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); onOpen(e); } }}
                   aria-label={`${hhmm(e.startsAt)} ${e.title}, ${STATUS_LABEL[e.status]}`}>
                   <div className="agenda-time">{hhmm(e.startsAt)}<small>até {hhmm(e.endsAt)}</small></div>
                   <div style={{ minWidth: 0 }}>
                     <div className="agenda-kind">{KIND_LABEL[e.kind]}</div>
                     <div className="agenda-title"><strong>{e.title}</strong></div>
                     <div className="subtle">
-                      {[e.patientSocialName || e.patientName, e.professionalName].filter(Boolean).join(' · ') || 'Sem paciente vinculado'}
+                      {[e.patientSocialName || e.patientName, e.professionalName].filter(Boolean).join(', ') || 'Sem paciente vinculado'}
                     </div>
                   </div>
                   <Status tone={STATUS_TONE[e.status]}>{STATUS_LABEL[e.status]}</Status>
@@ -329,6 +362,13 @@ function WeekGrid({ weekStart, events, writable, onOpen, onSlot }: {
   );
 }
 
+interface Conflict { id: string; scope: 'professional' | 'patient'; title: string; startsAt: string; endsAt: string; professionalName: string | null; patientName: string | null; patientSocialName: string | null }
+
+const conflictText = (c: Conflict) => {
+  const who = c.scope === 'professional' ? (c.professionalName ?? 'O profissional') : (c.patientSocialName || c.patientName || 'O paciente');
+  return `${who} já tem "${c.title}" das ${hhmm(c.startsAt)} às ${hhmm(c.endsAt)}.`;
+};
+
 function EventModal({ event, defaultStart, professionals, writable, onClose, onSaved }: {
   event: AgendaEvent | null; defaultStart: Date; professionals: { id: string; name: string }[]; writable: boolean;
   onClose: () => void; onSaved: (msg: string) => void;
@@ -338,54 +378,92 @@ function EventModal({ event, defaultStart, professionals, writable, onClose, onS
   const time = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   const [form, setForm] = useState({
     kind: event?.kind ?? 'consulta', title: event?.title ?? '', date: toInputDate(initialStart),
-    start: time(initialStart), end: time(initialEnd), patientId: event?.patientId ?? '',
-    professionalId: event?.professionalId ?? '', notes: event?.notes ?? '',
+    start: time(initialStart), end: time(initialEnd), professionalId: event?.professionalId ?? '', notes: event?.notes ?? '',
   });
-  const [patients, setPatients] = useState<{ id: string; fullName: string }[]>([]);
+  const [patient, setPatient] = useState<{ id: string; name: string } | null>(
+    event?.patientId ? { id: event.patientId, name: event.patientSocialName || event.patientName || 'Paciente' } : null,
+  );
+  const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
-  const set = (k: keyof typeof form, v: string) => setForm({ ...form, [k]: v });
+  const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
   const locked = !writable || event?.status === 'cancelado';
 
-  useEffect(() => { api('/patients?status=active').then((r) => setPatients(r.patients)).catch(() => {}); }, []);
+  const minutes = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const toTime = (mins: number) => `${String(Math.floor(mins / 60) % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+  /** Ao mudar o início, o término acompanha (mantém a duração). */
+  function setStart(v: string) {
+    if (!v) return set('start', v);
+    const duration = Math.max(15, minutes(form.end) - minutes(form.start));
+    setForm((f) => ({ ...f, start: v, end: toTime(Math.min(minutes(v) + duration, 23 * 60 + 59)) }));
+  }
 
   function payload() {
     const [y, m, d] = form.date.split('-').map(Number);
     const at = (t: string) => { const [h, mi] = t.split(':').map(Number); return new Date(y, m - 1, d, h, mi).toISOString(); };
     return {
       kind: form.kind, title: form.title, startsAt: at(form.start), endsAt: at(form.end),
-      patientId: form.patientId || null, professionalId: form.professionalId || null, notes: form.notes || null,
+      patientId: patient?.id ?? null, professionalId: form.professionalId || null, notes: form.notes || null,
     };
   }
+  const endBeforeStart = Boolean(form.start && form.end) && minutes(form.end) <= minutes(form.start);
+
+  // Checagem prévia de conflito (o banco também barra, inclusive em gravações simultâneas).
+  useEffect(() => {
+    if (locked || form.kind === 'lembrete' || !form.date || !form.start || !form.end || endBeforeStart || (!patient && !form.professionalId)) {
+      setConflicts([]);
+      return;
+    }
+    const t = setTimeout(() => {
+      const p = payload();
+      const q = new URLSearchParams({ startsAt: p.startsAt, endsAt: p.endsAt, kind: p.kind });
+      if (p.professionalId) q.set('professionalId', p.professionalId);
+      if (p.patientId) q.set('patientId', p.patientId);
+      if (event) q.set('excludeId', event.id);
+      api<{ conflicts: Conflict[] }>(`/agenda/conflicts?${q}`).then((r) => setConflicts(r.conflicts)).catch(() => setConflicts([]));
+    }, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.kind, form.date, form.start, form.end, form.professionalId, patient?.id, locked, endBeforeStart]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    setBusy(true);
+    if (endBeforeStart) return setError(new Error('O término precisa ser depois do início.'));
+    setBusy('save');
     try {
       if (event) await patch(`/agenda/${event.id}`, { event: payload() });
       else await post('/agenda', payload());
-      onSaved(event ? 'Compromisso atualizado.' : 'Compromisso agendado.');
+      onSaved(event ? 'Compromisso atualizado' : 'Compromisso agendado');
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'AGENDA_CONFLICT') {
+        const c = (err.details as { conflict?: Conflict; scope?: Conflict['scope'] } | undefined);
+        if (c?.conflict) setConflicts([{ ...c.conflict, scope: c.scope ?? 'professional' }]);
+      }
       setError(err);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
-  async function setStatus(status: string, msg: string) {
+  async function setStatus(status: string, msg: string, reason?: { code: string; text?: string }) {
     setError(null);
+    setBusy(status);
     try {
-      await patch(`/agenda/${event!.id}`, { status });
+      await patch(`/agenda/${event!.id}`, reason ? { status, reason } : { status });
       onSaved(msg);
     } catch (err) {
       setError(err);
+    } finally {
+      setBusy(null);
     }
   }
 
+  const attendable = Boolean(event?.patientId) && (event?.kind === 'consulta' || event?.kind === 'retorno');
+
   return (
-    <Modal title={event ? 'Compromisso' : 'Novo compromisso'} onClose={onClose}>
+    <Modal title={event ? (locked ? 'Compromisso' : 'Editar compromisso') : 'Novo compromisso'} onClose={onClose} closeOnBackdrop={false}>
       <form className="stack" onSubmit={submit}>
         <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: 0 }} className="stack">
           <div className="form-grid">
@@ -394,46 +472,94 @@ function EventModal({ event, defaultStart, professionals, writable, onClose, onS
             </Field>
             <Field className="col-8" label="Título"><Input value={form.title} maxLength={120} onChange={(e) => set('title', e.target.value)} placeholder="Ex.: Avaliação inicial" required /></Field>
             <Field className="col-4" label="Data"><Input type="date" value={form.date} onChange={(e) => set('date', e.target.value)} required /></Field>
-            <Field className="col-4" label="Início"><Input type="time" value={form.start} onChange={(e) => set('start', e.target.value)} required /></Field>
-            <Field className="col-4" label="Término"><Input type="time" value={form.end} onChange={(e) => set('end', e.target.value)} required /></Field>
-            <Field className="col-6" label="Paciente">
-              <Select value={form.patientId} onChange={(e) => set('patientId', e.target.value)}
-                options={[['', 'Nenhum'], ...patients.map((p) => [p.id, p.fullName] as [string, string]),
-                  ...(event?.patientId && !patients.some((p) => p.id === event.patientId) ? [[event.patientId, event.patientName ?? 'Paciente'] as [string, string]] : [])]} />
+            <Field className="col-4" label="Início"><Input type="time" value={form.start} step={300} onChange={(e) => setStart(e.target.value)} required /></Field>
+            <Field className="col-4" label="Término" error={endBeforeStart ? 'Depois do início' : null}>
+              <Input type="time" value={form.end} step={300} onChange={(e) => set('end', e.target.value)} required />
+            </Field>
+            <Field className="col-6" label="Paciente" hint={form.kind === 'compromisso' || form.kind === 'lembrete' ? 'Opcional' : undefined}>
+              <PatientPicker label="Paciente" value={patient} onChange={setPatient} disabled={locked} />
             </Field>
             <Field className="col-6" label="Profissional">
               <Select value={form.professionalId} onChange={(e) => set('professionalId', e.target.value)}
                 options={[['', 'Nenhum'], ...professionals.map((p) => [p.id, p.name] as [string, string])]} />
             </Field>
           </div>
-          <Field label="Observação administrativa" hint="Não registre informações clínicas aqui: elas pertencem ao prontuário do paciente.">
+          {conflicts.length > 0 && (
+            <div className="alert warning" role="alert">
+              <Icon name="alert" size={16} />
+              <div>
+                <strong>Horário ocupado</strong>
+                {conflicts.map((c) => <div key={c.id + c.scope} className="conflict">{conflictText(c)}</div>)}
+                <div className="subtle" style={{ marginTop: 4 }}>Escolha outro horário ou outro profissional. Profissionais diferentes podem atender no mesmo horário.</div>
+              </div>
+            </div>
+          )}
+          <Field label="Observação administrativa" hint="Não registre informação clínica aqui: ela pertence ao prontuário do paciente.">
             <Textarea value={form.notes} maxLength={500} onChange={(e) => set('notes', e.target.value)} style={{ minHeight: 64 }} />
           </Field>
         </fieldset>
         {event?.patientId && <Link to={`/pacientes/${event.patientId}`}>Abrir ficha do paciente</Link>}
-        <ErrorAlert error={error} />
+        <ErrorAlert error={conflicts.length && error instanceof ApiError && error.code === 'AGENDA_CONFLICT' ? null : error} />
         {event && writable && event.status !== 'cancelado' && (
-          <div className="row wrap">
-            <span className="subtle">Situação:</span>
-            {(['confirmado', 'concluido', 'faltou'] as const).map((s) => (
-              <button key={s} type="button" className="btn btn-sm" disabled={event.status === s}
-                onClick={() => setStatus(s, `Marcado como ${STATUS_LABEL[s].toLowerCase()}.`)}>{STATUS_LABEL[s]}</button>
-            ))}
-            <button type="button" className="btn btn-sm btn-danger" onClick={() => setCancelling(true)}>Cancelar compromisso</button>
+          <div className="row wrap" style={{ gap: 6 }}>
+            <span className="subtle">Situação atual: {STATUS_LABEL[event.status]}.</span>
+            <span className="spacer" />
+            {event.status !== 'confirmado' && event.status !== 'concluido' && (
+              <Button size="sm" busy={busy === 'confirmado'} onClick={() => setStatus('confirmado', 'Compromisso confirmado')} type="button">Confirmar</Button>
+            )}
+            {attendable && event.status !== 'concluido' && (
+              <Button size="sm" busy={busy === 'concluido'} onClick={() => setStatus('concluido', 'Atendimento registrado')} type="button">Atendido</Button>
+            )}
+            {attendable && event.status !== 'faltou' && (
+              <Button size="sm" busy={busy === 'faltou'} onClick={() => setStatus('faltou', 'Falta registrada')} type="button">Faltou</Button>
+            )}
+            <Button size="sm" variant="danger" onClick={() => setCancelling(true)} type="button">Cancelar compromisso</Button>
           </div>
         )}
-        {event?.status === 'cancelado' && <p className="subtle">Compromisso cancelado. O registro é mantido no histórico da agenda.</p>}
+        {event?.status === 'cancelado' && <p className="subtle">Compromisso cancelado. O registro continua no histórico da agenda.</p>}
         <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <button type="button" className="btn" onClick={onClose}>Fechar</button>
-          {!locked && <button className="btn btn-primary" disabled={busy}>{busy ? 'Salvando…' : event ? 'Salvar alterações' : 'Agendar'}</button>}
+          <button type="button" className="btn" onClick={onClose}>{locked ? 'Fechar' : 'Descartar'}</button>
+          {!locked && (
+            <Button type="submit" variant="primary" busy={busy === 'save'} busyLabel="Salvando…" disabled={endBeforeStart}>
+              {event ? 'Salvar alterações' : 'Agendar'}
+            </Button>
+          )}
         </div>
       </form>
       {cancelling && (
-        <ConfirmDialog title="Cancelar compromisso" confirmLabel="Cancelar compromisso" danger
-          message="O compromisso fica marcado como cancelado e continua visível no histórico da agenda."
-          onCancel={() => setCancelling(false)}
-          onConfirm={() => { setCancelling(false); setStatus('cancelado', 'Compromisso cancelado.'); }} />
+        <CancelDialog onCancel={() => setCancelling(false)}
+          onConfirm={(reason) => { setCancelling(false); setStatus('cancelado', 'Compromisso cancelado', reason); }} />
       )}
+    </Modal>
+  );
+}
+
+/**
+ * Cancelamento com justificativa OPCIONAL (vai para a Auditoria; sem escolha, fica "sem justificativa").
+ * "Outro" abre um campo de texto livre.
+ */
+function CancelDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: (reason?: { code: string; text?: string }) => void }) {
+  const [code, setCode] = useState('');
+  const [text, setText] = useState('');
+  return (
+    <Modal title="Cancelar compromisso" onClose={onCancel} footer={<>
+      <button type="button" className="btn" data-close data-autofocus onClick={onCancel}>Voltar</button>
+      <Button variant="danger" onClick={() => onConfirm(code ? { code, text: code === 'outro' && text.trim() ? text.trim() : undefined } : undefined)}>
+        Cancelar compromisso
+      </Button>
+    </>}>
+      <div className="stack" style={{ gap: 14 }}>
+        <p className="muted">O compromisso fica marcado como cancelado, libera o horário e continua visível no histórico da agenda.</p>
+        <Field label="Justificativa (opcional)" hint="Aparece na Auditoria. Sem escolha, fica registrado como sem justificativa.">
+          <Select value={code} onChange={(e) => setCode(e.target.value)}
+            options={[['', 'Sem justificativa'], ...Object.entries(CANCEL_REASON_LABEL)]} />
+        </Field>
+        {code === 'outro' && (
+          <Field label="Descreva o motivo" hint="Não registre informação clínica aqui.">
+            <Textarea value={text} maxLength={300} onChange={(e) => setText(e.target.value)} style={{ minHeight: 64 }} autoFocus />
+          </Field>
+        )}
+      </div>
     </Modal>
   );
 }

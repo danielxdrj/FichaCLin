@@ -11,6 +11,13 @@ services:
   api:
     environment:
       COOKIE_SECURE: "false" # http://localhost (sem TLS)
+      PUBLIC_URL: http://localhost:8080
+      # Chave PÚBLICA de desenvolvimento (não é segredo): só para a stack local funcionar sem configuração.
+      TOTP_ENC_KEYS: ${TOTP_ENC_KEYS:-dev1:ZGV2LWNoYXZlLWxvY2FsLW5hby11c2FyLWVtLXByb2Q=}
+
+  migrate:
+    environment:
+      PUBLIC_URL: http://localhost:8080
 
   web:
     ports: !override
@@ -19,7 +26,6 @@ services:
   backup:
     environment:
       BACKUP_ALLOW_PLAINTEXT: "1" # dados fictícios; em produção é obrigatório AGE_RECIPIENT
-      BACKUP_INTERVAL_SECONDS: "86400"
     volumes:
       - ./backups:/backups
 

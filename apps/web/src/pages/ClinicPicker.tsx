@@ -1,46 +1,72 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { post } from '../lib/api';
-import { ROLE_LABEL } from '../lib/format';
+import { initials, ROLE_LABEL } from '../lib/format';
 import { useSession } from '../lib/session';
-import { ErrorAlert } from '../components/ui';
+import { BrandMark } from '../components/Icon';
+import { ErrorAlert, Loading, usePageTitle } from '../components/ui';
 
-/** 09 — Seletor de consultório. Só aparecem consultórios com vínculo ativo (REQ-26). */
+/**
+ * 09 — Seletor de consultório. Só aparecem consultórios com vínculo ativo (REQ-26).
+ * Quem tem um consultório só entra direto (sem etapa extra).
+ */
 export function ClinicPickerPage() {
+  usePageTitle('Selecionar consultório');
   const { me, refresh } = useSession();
   const [error, setError] = useState<unknown>(null);
+  const [choosing, setChoosing] = useState<string | null>(null);
+  const auto = useRef(false);
 
   async function choose(clinicId: string) {
+    setChoosing(clinicId);
+    setError(null);
     try {
       await post('/auth/select-clinic', { clinicId });
       await refresh();
     } catch (err) {
       setError(err);
+      setChoosing(null);
     }
   }
 
+  useEffect(() => {
+    if (!auto.current && me?.clinics.length === 1) {
+      auto.current = true;
+      choose(me.clinics[0].id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me?.clinics.length]);
+
   async function logout() {
-    await post('/auth/logout');
+    await post('/auth/logout').catch(() => {});
     await refresh();
   }
+
+  if (me?.clinics.length === 1 && !error) return <div className="full-loading"><Loading label="Abrindo o consultório…" /></div>;
 
   return (
     <div className="picker">
       <div className="card">
         <div className="card-head">
-          <div className="row"><div className="brand-mark">F</div><h2>Selecionar consultório</h2></div>
+          <div className="row"><BrandMark size={26} /><h2>Escolha o consultório</h2></div>
           <button className="btn btn-sm btn-ghost" onClick={logout}>Sair</button>
         </div>
         <div className="card-body stack">
-          <p className="muted">Olá, {me?.user.name}. Escolha onde vai trabalhar agora.</p>
-          {me?.clinics.length === 0 && <div className="alert warning">Você ainda não tem vínculo com nenhum consultório.</div>}
+          <p className="muted">Olá, {me?.user.name}. Em qual consultório você vai trabalhar agora?</p>
+          {me?.clinics.length === 0 && (
+            <div className="alert warning" role="note">
+              <span>Você ainda não faz parte de nenhum consultório. Peça ao proprietário(a) um link de convite.</span>
+            </div>
+          )}
           {me?.clinics.map((c) => (
-            <button key={c.id} className="clinic-option" onClick={() => choose(c.id)}>
-              <div style={{ flex: 1 }}>
-                <span style={{ fontWeight: 500 }}>{c.name}</span>
-                <div className="subtle">{ROLE_LABEL[c.role]}{c.city ? ` · ${c.city}` : ''}</div>
+            <button key={c.id} className="clinic-option" onClick={() => choose(c.id)} disabled={choosing !== null}>
+              <div className="clinic-mark" aria-hidden="true">{initials(c.name)}</div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ fontWeight: 600 }}>{c.name}</span>
+                <div className="subtle">{ROLE_LABEL[c.role]}{c.city ? `, ${c.city}` : ''}</div>
               </div>
-              {c.billingStatus === 'suspended' && <span className="status bad">Suspenso</span>}
-              {c.billingStatus === 'trial' && <span className="subtle">Período de teste</span>}
+              {choosing === c.id ? <span className="spinner" aria-label="Abrindo" /> :
+                c.billingStatus === 'suspended' ? <span className="status bad">Somente leitura</span> :
+                c.billingStatus === 'trial' ? <span className="tag brand">Teste grátis</span> : null}
             </button>
           ))}
           <ErrorAlert error={error} />

@@ -12,6 +12,10 @@ export default defineConfig({
       NODE_ENV: 'test',
       DATABASE_URL: 'postgres://fichaclin_app:dev_app_password@localhost:5434/fichaclin_test',
       DATABASE_OWNER_URL: 'postgres://fichaclin_owner:dev_owner_password@localhost:5434/fichaclin_test',
+      // Os testes fazem dezenas de logins seguidos do mesmo IP; o teste de rate limit volta a escala para 1.
+      RATE_LIMIT_SCALE: '1000',
+      // Chave SÓ de teste (não é segredo): exercita a cifragem do segredo do 2FA.
+      TOTP_ENC_KEYS: 'teste1:Y2hhdmUtZGUtdGVzdGUtbmFvLXVzYXItZW0tcHJvZCE=',
     },
   },
 });

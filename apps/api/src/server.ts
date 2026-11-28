@@ -4,7 +4,10 @@ import { ZodError } from 'zod';
 import { getPool } from './db/pool.js';
 import { loadAuth } from './http/context.js';
 import { HttpError } from './http/errors.js';
+import { enforce, RULES } from './services/rate-limit.js';
 import { authRoutes } from './routes/auth.js';
+import { accountRoutes } from './routes/account.js';
+import { invitationRoutes } from './routes/invitations.js';
 import { legalRoutes } from './routes/legal.js';
 import { clinicRoutes } from './routes/clinic.js';
 import { patientRoutes } from './routes/patients.js';
@@ -15,6 +18,44 @@ import { userRoutes } from './routes/users.js';
 import { auditRoutes } from './routes/audit.js';
 import { supportRoutes } from './routes/support.js';
 import { agendaRoutes } from './routes/agenda.js';
+import { dashboardRoutes } from './routes/dashboard.js';
+import { automationRoutes } from './routes/automations.js';
+import { attachmentRoutes } from './routes/attachments.js';
+import { readingRoutes } from './routes/readings.js';
+
+const HEALTH = '/api/health';
+/**
+ * Leituras sem efeito colateral e sem dado pessoal que o navegador busca direto (ex.: <img>), sem poder
+ * enviar o cabeçalho x-fichaclin. Todo o resto da API exige o cabeçalho.
+ */
+const HEADER_EXEMPT_GET = new Set([HEALTH, '/api/clinic/logo']);
+
+/** Erros do banco traduzidos em mensagens neutras (sem nomes internos de tabelas e políticas). */
+function databaseError(err: Error & { code?: string; detail?: string }) {
+  switch (err.code) {
+    case '42501':
+      // Gatilhos de imutabilidade têm mensagens próprias para o usuário; violação de RLS não.
+      return /row-level security/i.test(err.message)
+        ? { status: 403, code: 'DB_FORBIDDEN', message: 'Operação não permitida neste consultório.' }
+        : { status: 403, code: 'DB_FORBIDDEN', message: err.message };
+    case '23P01':
+      return { status: 409, code: 'CONFLICT', message: err.message };
+    case '23505':
+      return { status: 409, code: 'CONFLICT', message: 'Registro duplicado. Atualize a página e tente novamente.' };
+    case '23503':
+      return { status: 400, code: 'BAD_REFERENCE', message: 'Registro relacionado não encontrado.' };
+    case '22P02':
+    case '22007':
+    case '22008':
+    case '22001':
+    case '22023':
+      return { status: 400, code: 'VALIDATION', message: 'Dados inválidos.' };
+    case '57014':
+      return { status: 503, code: 'TIMEOUT', message: 'A operação demorou demais. Tente novamente em instantes.' };
+    default:
+      return null;
+  }
+}
 
 export async function buildApp(opts: { logger?: boolean } = {}): Promise<FastifyInstance> {
   const app = Fastify({
@@ -33,18 +74,23 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   await app.register(cookie);
   app.decorateRequest('auth', null);
 
-  // Proteção contra CSRF: além do cookie SameSite=Lax, toda escrita precisa deste cabeçalho,
-  // que um formulário de outro site não consegue enviar.
   app.addHook('onRequest', async (req, reply) => {
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers['x-fichaclin'] !== '1') {
+    const path = req.url.split('?')[0];
+    if (path === HEALTH) return;
+    // Proteção contra CSRF: toda chamada à API (inclusive leitura) precisa deste cabeçalho, que um formulário,
+    // link ou imagem de outro site não consegue enviar. Assim, nem a exportação pode ser disparada por um link externo.
+    const exempt = (req.method === 'GET' || req.method === 'HEAD') && HEADER_EXEMPT_GET.has(path);
+    if (!exempt && req.method !== 'OPTIONS' && req.headers['x-fichaclin'] !== '1') {
       reply.code(403).send({ code: 'CSRF', message: 'Requisição sem cabeçalho de origem do aplicativo' });
       return reply;
     }
+    enforce(RULES.global, req.ip, reply);
     await loadAuth(req);
   });
 
-  // REQ-08: registro de acesso (IP, data e hora) — Marco Civil art. 15.
+  // REQ-08: registro de acesso (IP, data e hora) — Marco Civil art. 15. A checagem de saúde não entra.
   app.addHook('onResponse', async (req, reply) => {
+    if (req.url.split('?')[0] === HEALTH) return;
     try {
       await getPool().query(
         'INSERT INTO access_log (user_id, clinic_id, ip, method, route, status) VALUES ($1,$2,$3,$4,$5,$6)',
@@ -67,11 +113,9 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
         details: err.issues.map((i) => ({ field: i.path.join('.'), message: i.message })),
       });
     }
-    // Gatilhos de imutabilidade do banco (REQ-05/07/19/21) e RLS (REQ-26).
-    const pgCode = (err as { code?: string }).code;
-    if (pgCode === '42501') {
-      return reply.code(403).send({ code: 'DB_FORBIDDEN', message: err.message });
-    }
+    // Gatilhos de imutabilidade e de agenda (REQ-05/07/19/21), RLS (REQ-26) e restrições do banco.
+    const db = databaseError(err as Error & { code?: string });
+    if (db) return reply.code(db.status).send({ code: db.code, message: db.message });
     const statusCode = (err as Error & { statusCode?: number }).statusCode;
     if (statusCode && statusCode < 500) {
       return reply.code(statusCode).send({ code: 'BAD_REQUEST', message: err.message });
@@ -80,9 +124,11 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
     return reply.code(500).send({ code: 'INTERNAL', message: 'Erro interno. Tente novamente.' });
   });
 
-  app.get('/api/health', async () => ({ ok: true }));
+  app.get(HEALTH, async () => ({ ok: true }));
 
   await app.register(authRoutes);
+  await app.register(accountRoutes);
+  await app.register(invitationRoutes);
   await app.register(legalRoutes);
   await app.register(clinicRoutes);
   await app.register(patientRoutes);
@@ -93,6 +139,10 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   await app.register(auditRoutes);
   await app.register(supportRoutes);
   await app.register(agendaRoutes);
+  await app.register(dashboardRoutes);
+  await app.register(automationRoutes);
+  await app.register(attachmentRoutes);
+  await app.register(readingRoutes);
 
   return app;
 }

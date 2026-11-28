@@ -8,7 +8,7 @@
  */
 import pg from 'pg';
 import { fileURLToPath } from 'node:url';
-import { config } from '../config.js';
+import { config, ownerConfig } from '../config.js';
 import { hashPassword } from '../services/password.js';
 import { signatureHash, canonicalJson, sha256 } from '../domain/hash.js';
 
@@ -69,7 +69,7 @@ const PATIENTS = [
   { fullName: 'Fernanda Oliveira Prado', birthDate: '1983-12-11', sex: 'Feminino', profession: 'Professora', maritalStatus: 'Casado(a)', phone: '(11) 90000-0007', email: 'fernanda.prado@exemplo.test', city: 'São Paulo' },
 ];
 
-export async function seed(ownerUrl = config.ownerDatabaseUrl): Promise<'seeded' | 'skipped'> {
+export async function seed(ownerUrl = ownerConfig.databaseUrl): Promise<'seeded' | 'skipped'> {
   // Usuários de teste com senha conhecida nunca podem existir em produção.
   if (config.isProd && process.env.ALLOW_DEV_SEED !== '1') {
     throw new Error('Seed de desenvolvimento bloqueado em produção. (Para a stack LOCAL, use ALLOW_DEV_SEED=1.)');

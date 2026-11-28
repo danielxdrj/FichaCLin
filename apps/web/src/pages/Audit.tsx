@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { ACTION_LABEL, formatDateTime } from '../lib/format';
-import { EmptyState, ErrorAlert, PageHead, Select, Status } from '../components/ui';
+import { describeAuditEvent } from '../lib/audit-detail';
+import { Icon } from '../components/Icon';
+import { Skeleton, EmptyState, ErrorAlert, PageHead, Select, Status } from '../components/ui';
 
 /** Tipos de ação para o filtro: valor = prefixos de ação enviados à API (separados por vírgula). */
 const ACTION_GROUPS: [string, string][] = [
@@ -15,17 +17,20 @@ const ACTION_GROUPS: [string, string][] = [
   ['membership.', 'Usuários e permissões'],
   ['clinic.,dpa.,anamnesis_template.,session.', 'Consultório e acesso'],
   ['support.', 'Suporte'],
+  ['automation.', 'Automações'],
+  ['attachment.', 'Radiografias'],
 ];
 
 /** Tela nova "Auditoria" (REQ-33): quem acessou cada prontuário. */
 export function AuditPage() {
-  const [events, setEvents] = useState<any[]>([]);
+  const [events, setEvents] = useState<any[] | null>(null);
   const [patients, setPatients] = useState<{ id: string; fullName: string }[]>([]);
   const [users, setUsers] = useState<{ id: string; name: string }[]>([]);
   const [patientId, setPatientId] = useState('');
   const [userId, setUserId] = useState('');
   const [action, setAction] = useState('');
   const [chain, setChain] = useState<{ intact: boolean } | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
@@ -41,6 +46,7 @@ export function AuditPage() {
     if (action) qs.set('action', action);
     // Ignora respostas de filtros antigos que cheguem depois da atual.
     let current = true;
+    setEvents(null);
     api(`/audit?${qs}`).then((r) => { if (current) setEvents(r.events); }).catch((err) => { if (current) setError(err); });
     return () => { current = false; };
   }, [patientId, userId, action]);
@@ -73,31 +79,61 @@ export function AuditPage() {
           <button type="button" className="btn-link" onClick={() => { setUserId(''); setPatientId(''); setAction(''); }}>Limpar filtros</button>
         )}
       </div>
-      {events.length === 0 ? (
+      {!events ? <Skeleton rows lines={6} /> : events.length === 0 ? (
         <div className="list-plain">
           <EmptyState title={filtered ? 'Nenhum evento com esses filtros' : 'Nenhum evento registrado'} />
         </div>
       ) : (
         <div className="table-wrap">
-          <table className="table" aria-label="Eventos de auditoria">
-            <thead><tr><th>Data e hora</th><th>Usuário</th><th>Ação</th><th>Paciente</th><th>IP</th></tr></thead>
+          <table className="table audit-table" aria-label="Eventos de auditoria">
+            <thead><tr><th>Data e hora</th><th>Usuário</th><th>Ação</th><th>Paciente</th></tr></thead>
             <tbody>
-              {events.map((e) => (
-                <tr key={e.id}>
-                  <td style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{formatDateTime(e.createdAt)}</td>
-                  <td>
-                    {e.userId && e.userId !== userId
-                      ? <button type="button" className="btn-link" style={{ color: 'inherit', fontWeight: 400 }}
-                          title={`Ver só as ações de ${e.userName}`} onClick={() => setUserId(e.userId)}>{e.userName}</button>
-                      : (e.userName ?? '—')}
-                  </td>
-                  <td>{ACTION_LABEL[e.action] ?? e.action}</td>
-                  <td>{e.patientId ? <Link to={`/pacientes/${e.patientId}`}>{e.patientName}</Link> : <span className="muted">—</span>}</td>
-                  <td className="subtle">{e.ip ?? '—'}</td>
-                </tr>
-              ))}
+              {events.map((e) => {
+                const isOpen = open === e.id;
+                const detail = isOpen ? describeAuditEvent(e) : null;
+                return (
+                  <Fragment key={e.id}>
+                    {/* A linha inteira abre o detalhe; o botão da 1ª coluna dá o mesmo acesso pelo teclado. */}
+                    <tr className={`clickable${isOpen ? ' selected' : ''}`} onClick={() => setOpen(isOpen ? null : e.id)}>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <button type="button" className="row-toggle tnum" aria-expanded={isOpen} aria-controls={`audit-${e.id}`}
+                          onClick={(ev) => { ev.stopPropagation(); setOpen(isOpen ? null : e.id); }}>
+                          <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} size={14} />
+                          {formatDateTime(e.createdAt)}
+                        </button>
+                      </td>
+                      <td>
+                        {e.userId && e.userId !== userId
+                          ? <button type="button" className="btn-link" style={{ color: 'inherit', fontWeight: 400 }}
+                              title={`Ver só as ações de ${e.userName}`} onClick={(ev) => { ev.stopPropagation(); setUserId(e.userId); }}>{e.userName}</button>
+                          : (e.userName ?? 'Sistema')}
+                      </td>
+                      <td>{ACTION_LABEL[e.action] ?? e.action}</td>
+                      <td>{e.patientId
+                        ? <Link to={`/pacientes/${e.patientId}`} onClick={(ev) => ev.stopPropagation()}>{e.patientName}</Link>
+                        : <span className="muted">—</span>}</td>
+                    </tr>
+                    {detail && (
+                      <tr className="audit-detail-row">
+                        <td colSpan={4} id={`audit-${e.id}`}>
+                          <div className="audit-detail">
+                            <p>{detail.sentence}</p>
+                            <dl className="kv">
+                              {detail.lines.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}
+                              <dt>Data e hora</dt><dd className="tnum">{formatDateTime(e.createdAt)}</dd>
+                              <dt>Endereço IP</dt><dd className="tnum">{e.ip ?? '—'}</dd>
+                              <dt>Registro</dt><dd className="tnum">nº {e.id} na cadeia de auditoria</dd>
+                            </dl>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
+          {events.length >= 200 && <p className="subtle" style={{ marginTop: 10 }}>Mostrando os 200 eventos mais recentes. Use os filtros para chegar a eventos mais antigos.</p>}
         </div>
       )}
     </>

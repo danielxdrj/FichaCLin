@@ -19,21 +19,21 @@ export function isMinor(birthDate: string, today: Date = new Date()): boolean {
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data no formato AAAA-MM-DD');
 
 export const guardianSchema = z.object({
-  name: z.string().trim().min(3, 'Nome do responsável obrigatório'),
-  cpf: z.string().trim().min(11, 'CPF do responsável obrigatório'),
-  relationship: z.string().trim().min(2, 'Parentesco obrigatório'),
-  phone: z.string().trim().min(8, 'Contato do responsável obrigatório'),
+  name: z.string().trim().min(3, 'Nome do responsável obrigatório').max(160),
+  cpf: z.string().trim().min(11, 'CPF do responsável obrigatório').max(20),
+  relationship: z.string().trim().min(2, 'Parentesco obrigatório').max(40),
+  phone: z.string().trim().min(8, 'Contato do responsável obrigatório').max(30),
 });
 
 export const addressSchema = z
   .object({
-    cep: z.string().optional(),
-    street: z.string().optional(),
-    number: z.string().optional(),
-    complement: z.string().optional(),
-    district: z.string().optional(),
-    city: z.string().optional(),
-    state: z.string().optional(),
+    cep: z.string().max(12).optional(),
+    street: z.string().max(160).optional(),
+    number: z.string().max(20).optional(),
+    complement: z.string().max(80).optional(),
+    district: z.string().max(100).optional(),
+    city: z.string().max(100).optional(),
+    state: z.string().max(30).optional(),
   })
   .default({});
 
@@ -52,17 +52,17 @@ export const CONSENT_TEXTS: Record<ConsentPurpose, { version: string; text: stri
  * LGPD art. 11, II, f). Consentimentos abaixo são opcionais e desmarcados por padrão (REQ-15).
  */
 export const patientInputSchema = z.object({
-  fullName: z.string().trim().min(3, 'Nome completo obrigatório'),
-  socialName: z.string().trim().optional().nullable(),
+  fullName: z.string().trim().min(3, 'Nome completo obrigatório').max(160),
+  socialName: z.string().trim().max(160).optional().nullable(),
   birthDate: isoDate,
-  cpf: z.string().trim().optional().nullable(),
-  sex: z.string().optional().nullable(),
-  profession: z.string().optional().nullable(),
-  maritalStatus: z.string().optional().nullable(),
-  phone: z.string().trim().min(8, 'Celular obrigatório'),
-  email: z.string().email('E-mail inválido').optional().nullable().or(z.literal('')),
+  cpf: z.string().trim().max(20).optional().nullable(),
+  sex: z.string().max(40).optional().nullable(),
+  profession: z.string().max(100).optional().nullable(),
+  maritalStatus: z.string().max(40).optional().nullable(),
+  phone: z.string().trim().min(8, 'Celular obrigatório').max(30),
+  email: z.string().email('E-mail inválido').max(254).optional().nullable().or(z.literal('')),
   address: addressSchema,
-  notes: z.string().optional().nullable(),
+  notes: z.string().max(2000, 'Observações: no máximo 2.000 caracteres').optional().nullable(),
   guardian: guardianSchema.optional().nullable(),
   consents: z
     .object({

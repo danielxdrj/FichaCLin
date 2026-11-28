@@ -34,10 +34,11 @@ Sobe os mesmos serviços da VPS: `web` (Caddy + front), `api`, `migrate`, `db` e
 docker compose up -d --build
 ```
 
-Acesse http://localhost:8080. Para criar dados fictícios de teste na primeira vez:
+Acesse http://localhost:8080. Para criar dados fictícios de teste na primeira vez (o seed roda no container
+de migração, que é o único com a credencial do dono do banco):
 
 ```bash
-docker compose exec -e ALLOW_DEV_SEED=1 api node apps/api/dist/db/seed.js
+docker compose run --rm -e ALLOW_DEV_SEED=1 migrate node apps/api/dist/db/seed.js
 ```
 
 Os backups locais (sem criptografia, só para dados fictícios) aparecem em `./backups`.
@@ -60,11 +61,28 @@ Dono e dentista exigem 2FA; para ver o código atual dos usuários de teste:
 npm run dev:totp
 ```
 
-Para criar o **seu** acesso (dono de todos os consultórios), rode no terminal; a senha é pedida sem aparecer na tela:
+Para criar o **seu** acesso de operação, rode no terminal; a senha é pedida sem aparecer na tela. O consultório
+precisa ser informado (`--all-clinics` só funciona fora de produção):
 
 ```bash
-npm run user:create -- --email voce@exemplo.com --name "Seu Nome"
+npm run user:create -- --email voce@exemplo.com --name "Seu Nome" --clinic <id-do-consultório>
+npm run user:reset-link -- --email pessoa@exemplo.com   # link de redefinição de senha (uso único, 24 h)
 ```
+
+### Opção 3: demonstração com dados fictícios (banco separado)
+
+Um banco à parte (`fichaclin_demo`), com agenda da semana, pacientes, prontuário e chamados **fictícios**, para
+apresentar o produto sem mexer no banco de desenvolvimento. As variáveis ficam em `.env.demo` (só valores de
+desenvolvimento, iguais aos do `.env.example`).
+
+```bash
+docker compose exec db createdb -U fichaclin_owner fichaclin_demo   # uma vez
+npm run demo:setup                                                   # migrações + seed + agenda da semana
+npm run dev:demo                                                     # API (banco de demonstração) + web
+```
+
+Entre com `helena.prado@dev.fichaclin.test` (proprietária) ou `camila.souza@dev.fichaclin.test` (recepção);
+a senha está em `apps/api/src/db/seed.ts` e o código do 2FA sai com `npm run dev:totp`.
 
 O usuário de recepção não usa 2FA e não vê dados clínicos (REQ-22). O consultório
 "Odonto Centro Vila Nova" do seed está suspenso, para demonstrar o modo somente leitura (REQ-32).
@@ -76,4 +94,14 @@ Para recriar o banco do zero: `docker compose down -v` e repita os passos acima.
 
 ```bash
 npm test                         # testes de domínio e de integração (precisa do db rodando)
+npm run typecheck                # TypeScript da API e da web
+npm run build                    # build da API e da web
 ```
+
+Os testes usam o banco `fichaclin_test` (recriado a cada execução), nunca o de desenvolvimento. Cobrem, entre
+outros: acesso cruzado entre consultórios em todas as rotas do prontuário, RLS em todas as tabelas, cadeia de
+auditoria com gravações simultâneas, bloqueio de login sob tentativas paralelas, limite de requisições,
+convites, troca e redefinição de senha, 2FA (anti-reuso e códigos de recuperação), fim do teste grátis,
+logotipo do consultório e conflitos de agenda com gravações simultâneas.
+
+Diagnóstico e plano da rodada de 28/11/2026: [docs/produto/AUDITORIA-E-PLANO.md](docs/produto/AUDITORIA-E-PLANO.md).
