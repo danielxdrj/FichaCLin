@@ -1,8 +1,28 @@
 import { buildApp } from './server.js';
 import { config } from './config.js';
-import { getPool } from './db/pool.js';
+import { dbRoleProblems, getPool } from './db/pool.js';
+import { startJobs } from './services/jobs.js';
+import { secretBoxProblem } from './services/secret-box.js';
 
 const app = await buildApp({ logger: true });
+
+// Chave para cifrar o segredo do 2FA (obrigatória em produção).
+const keyProblem = secretBoxProblem();
+if (keyProblem) {
+  app.log.fatal(keyProblem);
+  process.exit(1);
+}
+
+// REQ-26: a API nunca deve rodar com um papel que ignore o RLS.
+const problems = await dbRoleProblems();
+if (problems.length) {
+  const msg = `Papel do banco inseguro para a API: ${problems.join('; ')}. Use DATABASE_URL com o papel fichaclin_app.`;
+  if (config.isProd) {
+    app.log.fatal(msg);
+    process.exit(1);
+  }
+  app.log.warn(msg);
+}
 
 // REQ-08: expurgo dos registros de acesso com mais de 6 meses (a cada 6 horas).
 async function purge() {
@@ -15,5 +35,8 @@ async function purge() {
 }
 await purge();
 setInterval(purge, 6 * 3600_000).unref();
+
+// Rotinas periódicas (fim do período de teste etc.).
+startJobs(app.log);
 
 await app.listen({ port: config.port, host: '0.0.0.0' });

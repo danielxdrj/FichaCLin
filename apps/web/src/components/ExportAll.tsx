@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { ApiError } from '../lib/api';
 import { Icon } from './Icon';
-import { ConfirmDialog, ErrorAlert } from './ui';
+import { Button, ConfirmDialog, ErrorAlert } from './ui';
 
 export type ExportScope = 'all' | 'active' | 'inactive';
 const SCOPE_LABEL: Record<ExportScope, string> = { all: 'todos os pacientes', active: 'os pacientes ativos', inactive: 'os pacientes inativos' };
 
 /** Baixa o ZIP gerado pela API (o navegador recebe o arquivo; nada fica guardado no front). */
 async function downloadZip(scope: ExportScope) {
-  const res = await fetch(`/api/patients/export-all?status=${scope}`, { credentials: 'same-origin' });
+  // O cabeçalho x-fichaclin é exigido em toda chamada à API (proteção CSRF).
+  const res = await fetch(`/api/patients/export-all?status=${scope}`, { credentials: 'same-origin', headers: { 'x-fichaclin': '1' } });
   if (!res.ok) {
     const data = await res.json().catch(() => null);
     throw new ApiError(res.status, data?.code ?? 'ERROR', data?.message ?? 'Não foi possível gerar a exportação');
@@ -20,7 +21,7 @@ async function downloadZip(scope: ExportScope) {
   a.href = url;
   a.download = name;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
   return count;
 }
 
@@ -48,9 +49,9 @@ export function ExportAllButton({ scope, label, primary, onDone }: { scope: Expo
 
   return (
     <>
-      <button className={`btn ${primary ? 'btn-primary' : ''}`} disabled={busy} onClick={() => setConfirming(true)}>
-        <Icon name="download" size={16} /> {busy ? 'Gerando arquivo…' : label ?? 'Exportar'}
-      </button>
+      <Button variant={primary ? 'primary' : 'default'} icon="download" busy={busy} busyLabel="Gerando arquivo…" onClick={() => setConfirming(true)}>
+        {label ?? 'Exportar'}
+      </Button>
       {error ? <div style={{ marginTop: 8 }}><ErrorAlert error={error} /></div> : null}
       {confirming && (
         <ConfirmDialog

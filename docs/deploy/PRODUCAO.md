@@ -51,9 +51,11 @@ age-keygen -o fichaclin-backup-chave-privada.txt
 
 | Variável | Exemplo | Obrigatória |
 |---|---|---|
-| `DB_OWNER_PASSWORD` | senha longa aleatória | sim |
+| `DB_OWNER_PASSWORD` | senha longa aleatória | sim (só o `migrate` e o `backup` recebem) |
 | `APP_DB_PASSWORD` | outra senha longa aleatória | sim |
+| `TOTP_ENC_KEYS` | `k1:<32 bytes em base64>` (gere com `openssl rand -base64 32`) | sim: cifra o segredo do 2FA; sem ela a API não sobe |
 | `SITE_ADDRESS` | `app.seudominio.com.br` | sim |
+| `PUBLIC_URL` | `https://app.seudominio.com.br` | recomendado (links de convite e de redefinição de senha) |
 | `FICHACLIN_VERSION` | `0.1.0` | recomendado (permite voltar versão) |
 | `DPO_NAME` / `DPO_EMAIL` | encarregado nomeado | sim (REQ-10) |
 | `BACKUP_AGE_RECIPIENT` | `age1...` | sim (sem ela o backup não roda) |
@@ -63,52 +65,101 @@ age-keygen -o fichaclin-backup-chave-privada.txt
 | `BACKUP_RCLONE_ENDPOINT` | URL S3 do provedor | sim |
 | `BACKUP_RCLONE_ACCESS_KEY_ID` / `BACKUP_RCLONE_SECRET_ACCESS_KEY` | credenciais do bucket | sim |
 | `BACKUP_KEEP_DAYS` | `7` (cópias locais; o histórico longo fica no bucket) | não |
+| `BACKUP_HOUR` | `3` (hora de São Paulo do backup diário) | não |
+| `BACKUP_AGE_RECIPIENT_2` | `age1...` (chave pública de contingência, guardada offline) | recomendado |
 
-Gere as senhas com, por exemplo, `openssl rand -base64 32`. **Nunca** coloque esses valores no Git.
+Gere as senhas com `openssl rand -hex 32` (sem `/` nem `+`, que quebram a URL de conexão). **Nunca** coloque esses valores no Git.
+
+**Chave do 2FA (`TOTP_ENC_KEYS`).** Guarde uma cópia no cofre de senhas: sem ela, os segredos do 2FA não podem
+ser lidos e cada pessoa precisa recadastrar o aplicativo (o suporte desativa o 2FA da conta, após confirmar a
+identidade). Para trocar a chave: publique `k2:<nova>,k1:<antiga>`; os segredos são regravados com a nova no
+próximo uso; depois de algumas semanas, remova a antiga.
 
 3. **Deploy the stack.** Ordem automática: `db` saudável → `migrate` aplica as migrações e termina → `api`
    saudável → `web` sobe e pede o certificado.
 
 ## 4. Primeiro acesso
 
-O cliente cria a conta pela própria tela de login ("Criar conta · 7 dias grátis").
-Para criar ou vincular um acesso pelo servidor (a senha é pedida no terminal, sem aparecer na tela).
-No Portainer: **Containers → fichaclin-api → Console** ou, por SSH:
+O cliente cria a conta pela própria tela de entrada ("Comece o teste grátis de 7 dias"); a equipe do
+consultório entra por **convite** (Configurações · Usuários e papéis). Ninguém define senha de outra pessoa.
+
+**Antes de abrir o cadastro**, publique os Termos de Uso e a Política de Privacidade revisados pelo advogado
+(tabela `legal_documents`, uma linha por versão) — REQ-34. Sem eles, o cadastro responde "indisponível".
+
+Os CLIs de operação rodam no container de migração (é ele que tem a credencial do dono; a `api` não tem):
 
 ```bash
-docker exec -it fichaclin-api-1 node apps/api/dist/cli/create-user.js --email voce@exemplo.com --name "Seu Nome"
+# acesso de operação a UM consultório (a senha é pedida no terminal)
+docker compose run --rm migrate node apps/api/dist/cli/create-user.js --email voce@exemplo.com --name "Seu Nome" --clinic <id-do-consultório>
+# link de redefinição de senha para entregar ao próprio usuário, por canal verificado (válido 24 h, uso único)
+docker compose run --rm migrate node apps/api/dist/cli/reset-link.js --email pessoa@exemplo.com
 ```
+
+Enquanto não houver provedor de e-mail transacional, a recuperação de senha é feita assim, pelo suporte,
+**depois de confirmar a identidade** pelo contato já cadastrado no consultório.
 
 **Nunca** rode o seed de desenvolvimento em produção: ele é bloqueado com `NODE_ENV=production`.
 
-Os Termos, a Política e o DPA do seed são rascunhos. Em produção, publique as versões revisadas pelo advogado
-(tabela `legal_documents`) antes de abrir o cadastro — REQ-34.
+**Fim do teste grátis.** A API trata o teste vencido como somente leitura na hora e, a cada 15 minutos, grava a
+mudança (`suspended`, motivo `trial_expired`) com auditoria. Para ativar um consultório contratado:
+
+```sql
+-- como fichaclin_owner (psql no container db)
+UPDATE clinics SET billing_status = 'active', suspension_reason = NULL, suspended_at = NULL WHERE id = '<id>';
+```
 
 ## 5. Atualizar versão
 
-1. Gere as imagens da nova versão (`FICHACLIN_VERSION=0.2.0`).
-2. No Portainer, altere `FICHACLIN_VERSION` e clique em **Update the stack**.
-3. O `migrate` roda de novo antes da `api` nova subir. Migrações são só para frente; para voltar de versão,
-   restaure o backup feito antes da atualização.
+1. **Faça um backup agora:** `docker compose exec backup backup.sh --once` (precisa terminar com `concluído`).
+2. Gere as imagens da nova versão (`FICHACLIN_VERSION=0.2.0`).
+3. No Portainer, altere `FICHACLIN_VERSION` e clique em **Update the stack**.
+4. O `migrate` roda de novo antes da `api` nova subir (com lock: duas execuções simultâneas não colidem; uma
+   migração já aplicada que tenha sido editada é recusada). Migrações são só para frente; para voltar de
+   versão, restaure o backup do passo 1.
 
 ## 6. Backup e restauração (REQ-29)
 
-- O serviço `backup` faz um dump por dia, criptografa com a chave pública e envia ao bucket.
-- Veja os logs: **Containers → fichaclin-backup → Logs** (`gerado ...`, `enviado para ...`).
+- O serviço `backup` faz um dump por dia (às `BACKUP_HOUR` horas de São Paulo), cifra com a chave pública
+  **durante** o dump (nenhum arquivo em texto claro no disco) e envia ao bucket com até 3 tentativas.
+- Se só o envio falhar (bucket fora do ar), o arquivo do dia fica marcado como pendente (`.pendente`) e é
+  reenviado a cada 10 minutos, sem gerar outro dump. A retenção local nunca apaga um arquivo pendente.
+- **Falha não passa em silêncio:** qualquer etapa com erro (dump, criptografia, envio) encerra o backup com
+  erro, mantém as cópias anteriores e deixa o container **unhealthy** no Portainer se não houver backup bem-sucedido
+  nas últimas 26 horas. Configure um alerta para esse estado.
+- Logs: **Containers → fichaclin-backup → Logs** (`gerado ...`, `enviado para ...`, `concluído`).
 - Backup manual imediato: `docker compose exec backup backup.sh --once`
+- Reenvio manual do que ficou pendente: `docker compose exec backup backup.sh --retry-upload`
+- No bucket, use uma credencial **sem permissão de exclusão** e, se o provedor oferecer, versionamento ou
+  Object Lock: quem invadir a VPS não consegue apagar o histórico.
 
-**Teste de restauração — mensal, registrado:**
+**Teste de restauração — mensal, registrado, FORA da VPS de produção:**
+
+Baixe um arquivo do bucket para um computador de operação e restaure num Postgres descartável (a chave privada
+nunca vai para a VPS). Roteiro usado no teste de 28/11/2026:
 
 ```bash
-# 1. copie a chave privada para a VPS só durante o teste
-docker compose cp fichaclin-backup-chave-privada.txt backup:/tmp/chave.txt
-# 2. restaure num banco separado (o script recusa restaurar por cima do banco em uso)
-docker compose exec backup restore.sh /backups/fichaclin-AAAAMMDDTHHMMSSZ.dump.age fichaclin_restore_teste /tmp/chave.txt
-# 3. confira as contagens exibidas, apague o banco de teste e a chave
-docker compose exec backup sh -c 'dropdb fichaclin_restore_teste && rm /tmp/chave.txt'
+docker network create --internal fc-teste
+docker run -d --name fc-teste-db --network fc-teste -e POSTGRES_USER=fichaclin_owner -e POSTGRES_PASSWORD=teste -e POSTGRES_DB=postgres postgres:16-alpine
+docker run --rm --network fc-teste -e PGHOST=fc-teste-db -e PGUSER=fichaclin_owner -e PGPASSWORD=teste -e PGDATABASE=postgres \
+  -v "$PWD:/b" --entrypoint restore.sh fichaclin-backup:<versão> /b/fichaclin-AAAAMMDDTHHMMSSZ.dump.age fichaclin /b/chave-privada.txt
+# o script mostra contagens e se as cadeias de auditoria estão íntegras; depois:
+docker rm -fv fc-teste-db && docker network rm fc-teste && rm chave-privada.txt
 ```
 
-Anote data, arquivo usado, contagens e quem fez o teste — é a evidência pedida pelo REQ-29.
+Anote data, arquivo usado, tempo de restauração, contagens e quem fez o teste — é a evidência pedida pelo REQ-29.
+
+**Recuperação de desastre (VPS nova):**
+
+1. Suba a stack normalmente com as mesmas variáveis (o `migrate` cria o papel da aplicação e o schema vazio).
+2. Pare `api` e `web`: `docker compose stop api web`.
+3. No container `db`: `dropdb -U fichaclin_owner fichaclin` (o banco vazio criado no passo 1).
+4. Restaure o arquivo mais recente no banco `fichaclin` com o `restore.sh`, executado com `PGDATABASE=postgres`
+   (ele cria o banco e recusa restaurar por cima de um banco existente).
+5. Suba de novo: `docker compose up -d`. O `migrate` deve responder "Banco já está atualizado".
+6. Faça login de teste e confira a auditoria (Cadeia de integridade verificada).
+
+O backup é **interno da operação do Fichaclin**. A cópia que o consultório leva é a exportação completa
+(Configurações · Plano), que ele pode gerar quando quiser.
 
 ## 7. O que este guia ainda não cobre
 

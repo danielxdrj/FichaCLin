@@ -9,16 +9,85 @@ import { loadPatient } from './patients.js';
 
 const idParam = z.object({ id: z.string().uuid() });
 
+/** Numeração FDI da dentição permanente (11–18, 21–28, 31–38, 41–48). Decídua: ver AUDITORIA-E-PLANO.md (P2). */
+export const PERMANENT_TEETH = /^[1-4][1-8]$/;
+export const TOOTH_STATUSES = ['higido', 'carie', 'restaurado', 'tratamento_canal', 'coroa', 'ausente'] as const;
+const FACES = ['M', 'D', 'V', 'L', 'O'] as const;
+/** Até onde a cárie chegou em cada face marcada, do esmalte à polpa. Opcional: versões antigas não têm. */
+export const CARIES_DEPTHS = ['esmalte', 'dentina_superficial', 'dentina_profunda', 'polpa'] as const;
+
+/**
+ * Marcação de cárie pintada à mão no dente isolado do Modelo 3D (auxiliar; a tomografia detalha mais). Pontos do
+ * pincel no espaço do dente do modelo: na superfície [x, y, z, raio] e na face de cada corte [u, y, raio]
+ * (vl = vestibulolingual, md = mesiodistal). Limites para o registro não crescer demais.
+ */
+const coord = z.number().finite().min(-5).max(5);
+const brush = z.number().finite().min(0.005).max(0.5);
+const toothMarks = z
+  .object({
+    surface: z.array(z.tuple([coord, coord, coord, brush])).max(2000).optional(),
+    vl: z.array(z.tuple([coord, coord, brush])).max(2000).optional(),
+    md: z.array(z.tuple([coord, coord, brush])).max(2000).optional(),
+  })
+  .strict()
+  .transform((m) => Object.fromEntries(Object.entries(m).filter(([, v]) => v && v.length)) as typeof m);
+
+const toothState = z
+  .object({
+    status: z.enum(TOOTH_STATUSES),
+    faces: z.array(z.enum(FACES)).max(5).default([]),
+    depth: z.record(z.enum(FACES), z.enum(CARIES_DEPTHS)).optional(),
+    // Posição (opcional): semi-incluso ou incluso, inclinação mesiodistal em graus (+ = coroa para a mesial) e lesão
+    // no ápice. Vem do exame clínico ou da leitura de radiografia revisada pelo dentista.
+    eruption: z.enum(['parcial', 'incluso']).optional(),
+    tilt: z.number().int().min(-90).max(90).optional(),
+    periapical: z.boolean().optional(),
+    marks: toothMarks.optional(),
+    note: z.string().max(500).optional(),
+  })
+  .superRefine((t, ctx) => {
+    const withDepth = Object.keys(t.depth ?? {}) as (typeof FACES)[number][];
+    if (withDepth.length && t.status !== 'carie') {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['depth'], message: 'Profundidade só vale para cárie' });
+    } else if (withDepth.some((f) => !t.faces.includes(f))) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['depth'], message: 'Profundidade só nas faces marcadas' });
+    }
+    if (t.status === 'ausente' && (t.eruption || t.tilt || t.periapical)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['status'], message: 'Dente ausente não tem posição' });
+    }
+    if (t.status === 'ausente' && t.marks && Object.keys(t.marks).length) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['marks'], message: 'Dente ausente não tem marcação' });
+    }
+  })
+  // Guarda só o que foi informado (sem profundidade vazia, inclinação zero, lesão desmarcada ou marcação vazia).
+  .transform(({ depth, tilt, periapical, marks, ...t }) => ({
+    ...t,
+    ...(depth && Object.keys(depth).length ? { depth } : {}),
+    ...(tilt ? { tilt } : {}),
+    ...(periapical ? { periapical } : {}),
+    ...(marks && Object.keys(marks).length ? { marks } : {}),
+  }));
+
 const odontogramContent = z.object({
-  teeth: z.record(
-    z.string().regex(/^\d{2}$/),
-    z.object({ status: z.string(), faces: z.array(z.enum(['M', 'D', 'V', 'L', 'O'])).default([]), note: z.string().optional() }),
-  ),
+  teeth: z
+    .record(z.string().regex(PERMANENT_TEETH, 'Dente fora da numeração FDI'), toothState)
+    .refine((t) => Object.keys(t).length <= 32, 'Dentes demais'),
   procedures: z
-    .array(z.object({ tooth: z.string(), description: z.string(), status: z.enum(['planejado', 'realizado']) }))
+    .array(
+      z.object({
+        // Dente (FDI) ou região/arcada, para procedimentos que não são de um dente só (ex.: profilaxia).
+        tooth: z.string().trim().max(20),
+        description: z.string().trim().min(2, 'Descreva o procedimento').max(300),
+        status: z.enum(['planejado', 'realizado']),
+      }),
+    )
+    .max(200)
     .default([]),
 });
-const evolutionContent = z.object({ title: z.string().trim().min(2), text: z.string().trim().min(2) });
+const evolutionContent = z.object({
+  title: z.string().trim().min(2, 'Informe um título').max(200),
+  text: z.string().trim().min(2, 'Descreva o atendimento').max(20000),
+});
 
 const ENTRY_COLUMNS = `id, patient_id AS "patientId", kind, content, author_id AS "authorId", author_name AS "authorName",
   author_cro AS "authorCro", amends_id AS "amendsId", created_at AS "createdAt", signed_at AS "signedAt",
@@ -163,7 +232,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   // REQ-19: correção por adendo (novo registro assinado, vinculado ao original).
   app.post('/api/entries/:id/addendum', { preHandler: guards(requirePermission('clinical:write'), requireWritable) }, async (req, reply) => {
     const { id } = idParam.parse(req.params);
-    const { text } = z.object({ text: z.string().trim().min(2) }).parse(req.body);
+    const { text } = z.object({ text: z.string().trim().min(2, 'Escreva o adendo').max(20000) }).parse(req.body);
     const a = auth(req);
     const author = await authorInfo(a.userId);
     const result = await tenant(req, async (db) => {

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/server.js';
 import { closePool } from '../src/db/pool.js';
 import { DEV_PASSWORD, DEV_USERS } from '../src/db/seed.js';
+import { hashPassword } from '../src/services/password.js';
 import { currentTotp } from '../src/services/totp.js';
 
 const OWNER_URL = 'postgres://fichaclin_owner:dev_owner_password@localhost:5434/fichaclin_test';
@@ -16,6 +17,24 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH';
 interface Session {
   cookie: string;
   call: (method: Method, url: string, body?: unknown) => Promise<{ status: number; body: any }>;
+}
+
+/** O mesmo código TOTP não vale duas vezes (anti-reuso): nos testes, vários logins seguidos usam o código do momento. */
+async function resetTotpStep(email: string) {
+  await owner.query('UPDATE users SET totp_last_step = NULL WHERE email = $1', [email]);
+}
+
+/** Convida pelo link de uso único e cria a conta como a própria pessoa faria (o dono não define senha). */
+async function inviteAndRegister(by: Session, p: { email: string; name: string; role: string; cro?: string; password: string }) {
+  const inv = await by.call('POST', '/api/invitations', { email: p.email, role: p.role, name: p.name, cro: p.cro });
+  expect(inv.status).toBe(201);
+  const token = String(inv.body.link).split('/convite#')[1];
+  const reg = await app.inject({
+    method: 'POST', url: '/api/invitations/register', headers: { 'x-fichaclin': '1' },
+    payload: { token, name: p.name, cro: p.cro, password: p.password, acceptTerms: true },
+  });
+  expect(reg.statusCode).toBe(201);
+  return token;
 }
 
 async function login(key: (typeof DEV_USERS)[number]['key'], opts: { mfa?: boolean; acceptTerms?: boolean; clinic?: string | null } = {}): Promise<Session> {
@@ -31,6 +50,7 @@ async function login(key: (typeof DEV_USERS)[number]['key'], opts: { mfa?: boole
     return { status: r.statusCode, body: r.body ? JSON.parse(r.body) : null };
   };
   if (opts.mfa !== false && user.totp) {
+    await resetTotpStep(user.email);
     expect((await call('POST', '/api/auth/2fa/verify', { code: currentTotp(user.totp) })).status).toBe(200);
   }
   if (opts.acceptTerms !== false) {
@@ -69,15 +89,25 @@ describe('Segurança da requisição', () => {
     expect(r.statusCode).toBe(403);
   });
 
-  it('REQ-08: requisições geram registro de acesso', async () => {
+  it('REQ-08: requisições geram registro de acesso (a checagem de saúde não)', async () => {
+    await app.inject({ method: 'GET', url: '/api/legal/terms', headers: { 'x-fichaclin': '1' } });
     await app.inject({ method: 'GET', url: '/api/health' });
     // O registro é gravado no hook onResponse, logo após a resposta.
     let n = 0;
     for (let i = 0; i < 20 && n === 0; i++) {
       await new Promise((r) => setTimeout(r, 50));
-      n = (await owner.query("SELECT count(*)::int AS n FROM access_log WHERE route = '/api/health'")).rows[0].n;
+      n = (await owner.query("SELECT count(*)::int AS n FROM access_log WHERE route = '/api/legal/:kind'")).rows[0].n;
     }
     expect(n).toBeGreaterThan(0);
+    expect((await owner.query("SELECT count(*)::int AS n FROM access_log WHERE route = '/api/health'")).rows[0].n).toBe(0);
+  });
+
+  it('leitura sem o cabeçalho do app também é recusada (exportação não dispara por link externo)', async () => {
+    const s = await login('helena');
+    const r = await app.inject({ method: 'GET', url: '/api/patients/export-all', headers: { cookie: s.cookie } });
+    expect(r.statusCode).toBe(403);
+    expect(JSON.parse(r.body).code).toBe('CSRF');
+    expect((await app.inject({ method: 'GET', url: '/api/health' })).statusCode).toBe(200);
   });
 });
 
@@ -91,7 +121,7 @@ describe('Login — REQ-24 / REQ-25 / REQ-03', () => {
 
   it('REQ-24 (divergência): sem 2FA ativado, dentista entra só com senha e assina como "simples"', async () => {
     const helena = await login('helena');
-    await helena.call('POST', '/api/users', {
+    await inviteAndRegister(helena, {
       name: 'Dono Sem 2FA', email: 'dono.sem2fa@dev.fichaclin.test', role: 'dentist', cro: 'CRO-SP 00009', password: 'senha-teste-123',
     });
     const res = await app.inject({
@@ -123,7 +153,7 @@ describe('Login — REQ-24 / REQ-25 / REQ-03', () => {
     const beforeCookie = String(before.headers['set-cookie']).split(';')[0];
     await app.inject({ method: 'POST', url: '/api/auth/select-clinic', headers: { cookie: beforeCookie, 'x-fichaclin': '1' }, payload: { clinicId: clinicA } });
     expect((await helena.call('PUT', '/api/clinic/security', { requireMfa: true })).status).toBe(200);
-    const still = await app.inject({ method: 'GET', url: '/api/patients', headers: { cookie: beforeCookie } });
+    const still = await app.inject({ method: 'GET', url: '/api/patients', headers: { cookie: beforeCookie, 'x-fichaclin': '1' } });
     expect(still.statusCode).toBe(200);
     // A partir do próximo login, a regra vale.
     const res = await app.inject({
@@ -138,20 +168,28 @@ describe('Login — REQ-24 / REQ-25 / REQ-03', () => {
     expect((await call('GET', '/api/patients')).body.code).toBe('MFA_REQUIRED');
     const setup = await call('POST', '/api/auth/2fa/setup');
     expect(setup.body.qr).toMatch(/^data:image\/png;base64,/);
-    expect((await call('POST', '/api/auth/2fa/verify', { code: currentTotp(setup.body.secret) })).status).toBe(200);
+    const firstCode = currentTotp(setup.body.secret);
+    const activated = await call('POST', '/api/auth/2fa/verify', { code: firstCode });
+    expect(activated.status).toBe(200);
+    // Ao ativar, a pessoa recebe 10 códigos de recuperação (mostrados uma vez).
+    expect(activated.body.recoveryCodes).toHaveLength(10);
+    // O segredo fica cifrado no banco (TOTP_ENC_KEYS definida nos testes).
+    const stored = (await owner.query('SELECT totp_secret FROM users WHERE email = $1', ['dono.sem2fa@dev.fichaclin.test'])).rows[0].totp_secret;
+    expect(stored).toMatch(/^v1:/);
+    expect(stored).not.toContain(setup.body.secret);
     // Com o consultório exigindo, não dá para desativar.
     const dis = await call('POST', '/api/auth/2fa/disable', { code: currentTotp(setup.body.secret) });
     expect(dis.body.code).toBe('MFA_REQUIRED_BY_CLINIC');
     await helena.call('PUT', '/api/clinic/security', { requireMfa: false });
+    // O código do momento já foi usado na ativação: não vale de novo.
+    expect((await call('POST', '/api/auth/2fa/disable', { code: firstCode })).body.code).toBe('MFA_CODE_REUSED');
+    await resetTotpStep('dono.sem2fa@dev.fichaclin.test');
     expect((await call('POST', '/api/auth/2fa/disable', { code: currentTotp(setup.body.secret) })).status).toBe(200);
   });
 
   it('REQ-25: bloqueia a conta após 5 senhas erradas', async () => {
     const s = await login('helena');
-    const created = await s.call('POST', '/api/users', {
-      name: 'Usuário Bloqueio', email: 'bloqueio@dev.fichaclin.test', role: 'reception', password: 'senha-teste-123',
-    });
-    expect(created.status).toBe(201);
+    await inviteAndRegister(s, { name: 'Usuário Bloqueio', email: 'bloqueio@dev.fichaclin.test', role: 'reception', password: 'senha-teste-123' });
     const attempt = (password: string) =>
       app.inject({ method: 'POST', url: '/api/auth/login', headers: { 'x-fichaclin': '1' }, payload: { email: 'bloqueio@dev.fichaclin.test', password } });
     for (let i = 0; i < 5; i++) expect((await attempt('errada-000')).statusCode).toBe(401);
@@ -160,7 +198,25 @@ describe('Login — REQ-24 / REQ-25 / REQ-03', () => {
   });
 
   it('REQ-03: exige aceite dos Termos e aceite de nova versão', async () => {
-    const s = await login('rafael', { acceptTerms: false, clinic: null });
+    // Conta só deste teste, sem nenhum aceite: os outros arquivos entram com as contas do seed e aceitam
+    // os termos vigentes, então usar uma delas faria o resultado depender da ordem dos arquivos.
+    const email = 'aceite.termos@dev.fichaclin.test';
+    const uid = (
+      await owner.query("INSERT INTO users (email, name, password_hash) VALUES ($1, 'Pessoa Aceite Termos', $2) RETURNING id", [
+        email, await hashPassword(DEV_PASSWORD),
+      ])
+    ).rows[0].id;
+    await owner.query("INSERT INTO memberships (clinic_id, user_id, role) VALUES ($1, $2, 'reception')", [clinicA, uid]);
+    const res = await app.inject({ method: 'POST', url: '/api/auth/login', headers: { 'x-fichaclin': '1' }, payload: { email, password: DEV_PASSWORD } });
+    expect(res.statusCode).toBe(200);
+    const cookie = String(res.headers['set-cookie']).split(';')[0];
+    const s: Session = {
+      cookie,
+      call: async (method, url, body) => {
+        const r = await app.inject({ method, url, headers: { cookie, 'x-fichaclin': '1' }, payload: body as any });
+        return { status: r.statusCode, body: r.body ? JSON.parse(r.body) : null };
+      },
+    };
     const blocked = await s.call('POST', '/api/auth/select-clinic', { clinicId: clinicA });
     expect(blocked.body.code).toBe('TERMS_REQUIRED');
     const pending = await s.call('GET', '/api/legal/pending');
@@ -171,7 +227,7 @@ describe('Login — REQ-24 / REQ-25 / REQ-03', () => {
     const proof = await owner.query(
       `SELECT d.kind, d.version, a.ip, a.accepted_at FROM legal_acceptances a JOIN legal_documents d ON d.id = a.document_id
         JOIN users u ON u.id = a.user_id WHERE u.email = $1`,
-      [DEV_USERS[1].email],
+      [email],
     );
     expect(proof.rows.length).toBe(2);
     expect(proof.rows[0].ip).toBeTruthy();

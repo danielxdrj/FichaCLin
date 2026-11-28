@@ -1,32 +1,86 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { post } from '../lib/api';
 import { useSession } from '../lib/session';
-import { ErrorAlert, Field, Input } from '../components/ui';
-import { SignupForm } from './Signup';
+import { BrandMark, Icon } from '../components/Icon';
+import { ToothIcon, type ToothState } from '../components/Tooth';
+import { AppearanceMenu } from '../components/AppearanceControls';
+import { Button, ErrorAlert, Field, Input, PasswordInput, usePageTitle } from '../components/ui';
 
-export function AuthFrame({ children }: { children: ReactNode }) {
+/** Cores fixas da prévia (ela é sempre clara sobre o painel petróleo, em qualquer tema). */
+const SHOW_COLORS = {
+  higido: '#ffffff', contorno: '#8b979a', carie: '#c8372d', restaurado: '#2e6cc9', tratamento_canal: '#7346c2', coroa: '#b7790f', ausente: '#24313a',
+};
+
+const SHOW_TEETH: [number, ToothState | undefined][] = [
+  [18, { status: 'ausente', faces: [] }], [17, undefined], [16, { status: 'restaurado', faces: ['O', 'D'] }], [15, undefined],
+  [14, { status: 'carie', faces: ['O'] }], [13, undefined], [12, undefined], [11, { status: 'coroa', faces: [] }],
+];
+
+/** Prévia da própria interface (agenda, odontograma e registro assinado), montada com os mesmos elementos do sistema. */
+function Showcase() {
   return (
-    <div className="auth">
-      <div className="auth-brand">
-        <div className="row" style={{ fontWeight: 650 }}>
-          <div className="brand-mark">F</div> Fichaclin
-        </div>
-        <h1>Fichas clínicas do consultório.</h1>
-        <p className="subtle" style={{ color: 'var(--sidebar-text)' }}>
-          Prontuário odontológico com trilha de auditoria e guarda mínima de 20 anos.
-        </p>
+    <div className="showcase" aria-hidden="true">
+      <div className="show-card show-agenda">
+        <h4>Hoje <small>3 confirmadas</small></h4>
+        <div className="show-row"><time>08:30</time><div><b>Consulta de rotina</b><span>Dr. Rafael</span></div><span className="show-chip">Confirmada</span></div>
+        <div className="show-row"><time>09:30</time><div><b>Restauração em resina</b><span>Dra. Helena</span></div><span className="show-chip">Confirmada</span></div>
+        <div className="show-row"><time>11:30</time><div><b>Avaliação de canal</b><span>Dra. Helena</span></div><span className="show-chip wait">Aguardando</span></div>
       </div>
-      <div className="auth-panel">
-        <div className="auth-card stack">{children}</div>
+      <div className="show-card show-odonto">
+        <h4>Odontograma <small>arcada superior direita</small></h4>
+        <div className="show-teeth">
+          {SHOW_TEETH.map(([n, s]) => <ToothIcon key={n} state={s} colors={SHOW_COLORS} tooth={n} />)}
+        </div>
+        <div className="show-legend">
+          <span><i style={{ background: SHOW_COLORS.carie }} />Cárie</span>
+          <span><i style={{ background: SHOW_COLORS.restaurado }} />Restauração</span>
+          <span><i style={{ background: SHOW_COLORS.coroa }} />Coroa</span>
+        </div>
+      </div>
+      <div className="show-card show-record">
+        <h4>Evolução clínica <small>restauração 16</small></h4>
+        <p style={{ color: '#46555a' }}>Restauração em resina composta classe II, faces O e D. Paciente orientada.</p>
+        <div className="show-sign"><Icon name="shieldCheck" size={16} /> Assinado e íntegro <span className="hash">sha256 · 9f2c…41ab</span></div>
       </div>
     </div>
   );
 }
 
-/** 01 — Login. Bloqueio após tentativas inválidas é feito pela API (REQ-25). */
+export function AuthFrame({ children }: { children: ReactNode }) {
+  return (
+    <div className="auth">
+      {/* Aparência antes de entrar: modo e paleta, aplicados na hora e mantidos depois do login. */}
+      <div className="auth-tools"><AppearanceMenu /></div>
+      <section className="auth-brand" aria-label="Sobre o Fichaclin">
+        <div className="auth-logo"><BrandMark size={30} /> Fichaclin</div>
+        <div>
+          <h1>Seu consultório mais organizado. Seu atendimento mais tranquilo.</h1>
+          <p className="lede">Prontuário, odontograma, anamnese e agenda num só lugar, com cada registro assinado e guardado com segurança.</p>
+        </div>
+        <Showcase />
+        <ul className="brand-points">
+          <li><Icon name="shieldCheck" size={16} /> Dados de cada consultório isolados</li>
+          <li><Icon name="download" size={16} /> Exportação completa a qualquer momento</li>
+        </ul>
+      </section>
+      <div>
+        <header className="auth-mobile-head">
+          <div className="auth-logo"><BrandMark size={26} /> Fichaclin</div>
+          <p>Seu consultório mais organizado. Seu atendimento mais tranquilo.</p>
+        </header>
+        <div className="auth-panel">
+          <main className="auth-card">{children}</main>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** 01 — Login. Bloqueio após tentativas inválidas e limite de requisições ficam na API (REQ-25). */
 export function LoginPage() {
+  usePageTitle('Entrar');
   const { refresh } = useSession();
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<unknown>(null);
@@ -41,42 +95,33 @@ export function LoginPage() {
       await refresh();
     } catch (err) {
       setError(err);
-    } finally {
       setBusy(false);
     }
   }
 
-  if (mode === 'signup') {
-    return (
-      <AuthFrame>
-        <SignupForm onBack={() => setMode('login')} />
-      </AuthFrame>
-    );
-  }
-
   return (
     <AuthFrame>
-      <div>
+      <div className="intro">
         <h1>Entrar</h1>
-        <p className="muted">Acesse com seu e-mail profissional.</p>
+        <p>Use o e-mail cadastrado no consultório.</p>
       </div>
-      <form className="stack" onSubmit={submit}>
+      <form className="stack" onSubmit={submit} noValidate={false}>
         <Field label="E-mail">
-          <Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
         </Field>
-        <Field label="Senha">
-          <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        </Field>
+        <div className="stack" style={{ gap: 6 }}>
+          <Field label="Senha">
+            <PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          </Field>
+          <Link to="/esqueci-senha" style={{ fontSize: 13, alignSelf: 'flex-end' }}>Esqueci minha senha</Link>
+        </div>
         <ErrorAlert error={error} />
-        <button className="btn btn-primary" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}</button>
+        <Button type="submit" variant="primary" size="lg" block busy={busy} busyLabel="Entrando…">Entrar</Button>
       </form>
-      <div className="card card-body row" style={{ justifyContent: 'space-between' }}>
-        <span>Ainda não tem conta?</span>
-        <button className="btn btn-sm" onClick={() => setMode('signup')}>Criar conta · 7 dias grátis</button>
-      </div>
-      <p className="subtle">
-        Uso restrito a profissionais e colaboradores de consultórios contratantes, maiores de 18 anos.
+      <p className="auth-switch">
+        Ainda não usa o Fichaclin? <Link to="/cadastro">Comece o teste grátis de 7 dias</Link>
       </p>
+      <p className="auth-foot">Uso restrito a profissionais e colaboradores de consultórios contratantes, maiores de 18 anos.</p>
     </AuthFrame>
   );
 }

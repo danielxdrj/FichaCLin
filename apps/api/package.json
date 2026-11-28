@@ -12,9 +12,14 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
     "dev:totp": "tsx scripts/dev-totp.ts",
-    "user:create": "tsx src/cli/create-user.ts"
+    "user:create": "tsx src/cli/create-user.ts",
+    "user:reset-link": "tsx src/cli/reset-link.ts",
+    "db:seed:demo": "tsx src/db/demo.ts",
+    "dev:demo": "tsx watch --env-file=../../.env.demo src/index.ts",
+    "demo:setup": "tsx --env-file=../../.env.demo src/db/migrate.ts && tsx --env-file=../../.env.demo src/db/seed.ts && tsx --env-file=../../.env.demo src/db/demo.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@fastify/cookie": "^11.0.2",
     "argon2": "^0.41.1",
     "dotenv": "^16.4.7",

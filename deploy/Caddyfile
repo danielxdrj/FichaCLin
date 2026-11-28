@@ -25,7 +25,9 @@
 		file_server
 	}
 
-	# Log de acesso do proxy sem cabeçalhos (cookies não vão para o log).
+	# Log de acesso do proxy sem cabeçalhos (cookies não vão para o log), sem o termo da busca de
+	# pacientes (?q= com nome, CPF ou telefone — REQ-36) e sem tokens (?token=). Os links de convite e de
+	# redefinição de senha levam o token no fragmento (#), que o navegador não envia ao servidor.
 	log {
 		output stdout
 		format filter {
@@ -33,6 +35,10 @@
 			fields {
 				request>headers delete
 				resp_headers delete
+				request>uri query {
+					delete q
+					delete token
+				}
 			}
 		}
 	}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, post } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { Icon } from '../components/Icon';
@@ -53,6 +53,8 @@ export function SupportPage() {
   const [data, setData] = useState<SupportData | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [creating, setCreating] = useState<string | null>(null); // categoria inicial do formulário
+  const [params, setParams] = useSearchParams();
+  const [preset, setPreset] = useState<{ subject: string; description: string } | null>(null);
   const [granting, setGranting] = useState<{ ticketId?: string } | null>(null);
   const [revoking, setRevoking] = useState<Grant | null>(null);
   const toast = useToast();
@@ -65,6 +67,15 @@ export function SupportPage() {
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+
+  // Vindo de Configurações · Plano: abre o pedido de contratação já preenchido.
+  useEffect(() => {
+    if (params.get('novo') === 'contratar') {
+      setPreset({ subject: 'Quero contratar o Fichaclin', description: 'Gostaria de contratar o Fichaclin para o consultório. Por favor, entrem em contato com as condições.' });
+      setCreating('orientacao');
+      setParams({}, { replace: true });
+    }
+  }, [params, setParams]);
 
   const open = (t: Ticket) => navigate(`/suporte/${t.id}`);
 
@@ -177,7 +188,7 @@ export function SupportPage() {
       )}
 
       {creating !== null && (
-        <NewTicketModal initialCategory={creating} onClose={() => setCreating(null)} onDone={async (r) => {
+        <NewTicketModal initialCategory={creating} preset={preset} onClose={() => { setCreating(null); setPreset(null); }} onDone={async (r) => {
           setCreating(null);
           await load();
           toast.show(`Solicitação #${r.number} criada.`);
@@ -204,7 +215,6 @@ export function SupportPage() {
             }
           }} />
       )}
-      {toast.node}
     </>
   );
 }
@@ -266,7 +276,7 @@ function TicketDetail({ id, canManage, onChanged, onClose, onGrant, toast }: {
       <div className="divider" />
       <div className="panel-pad stack" style={{ gap: 10 }}>
         <h3>Histórico</h3>
-        {detail.events.length === 0 && <p className="subtle">Sem atualizações ainda. A equipe do Fichaclin responde por aqui.</p>}
+        {detail.events.length === 0 && <p className="subtle">Sem atualizações ainda. A resposta da equipe do Fichaclin aparece nesta conversa.</p>}
         {detail.events.map((e) => (
           <div key={e.id} style={{ borderLeft: '2px solid var(--neutral-border-strong)', paddingLeft: 10 }}>
             <div className="subtle">{e.author} · {formatDateTime(e.createdAt)}</div>
@@ -312,8 +322,8 @@ function TicketDetail({ id, canManage, onChanged, onClose, onGrant, toast }: {
   );
 }
 
-function NewTicketModal({ initialCategory, onClose, onDone }: { initialCategory: string; onClose: () => void; onDone: (r: { id: string; number: number }) => void }) {
-  const [form, setForm] = useState({ category: initialCategory, categoryOther: '', priority: initialCategory === 'sugestao' ? 'baixa' : 'normal', subject: '', description: '' });
+function NewTicketModal({ initialCategory, preset, onClose, onDone }: { initialCategory: string; preset?: { subject: string; description: string } | null; onClose: () => void; onDone: (r: { id: string; number: number }) => void }) {
+  const [form, setForm] = useState({ category: initialCategory, categoryOther: '', priority: initialCategory === 'sugestao' ? 'baixa' : 'normal', subject: preset?.subject ?? '', description: preset?.description ?? '' });
   const suggestion = form.category === 'sugestao';
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -333,7 +343,7 @@ function NewTicketModal({ initialCategory, onClose, onDone }: { initialCategory:
   }
 
   return (
-    <Modal title={suggestion ? 'Sugerir melhoria' : 'Nova solicitação'} onClose={onClose}>
+    <Modal title={suggestion ? 'Sugerir melhoria' : 'Nova solicitação'} onClose={onClose} closeOnBackdrop={false}>
       <form className="stack" onSubmit={submit}>
         <div className="form-grid">
           <Field className="col-8" label="Motivo">
@@ -368,7 +378,7 @@ function NewTicketModal({ initialCategory, onClose, onDone }: { initialCategory:
           : 'Não inclua dados de pacientes (nome, CPF ou informações clínicas). Descreva a tela e o que aconteceu.'}>
           <Textarea value={form.description} maxLength={5000} onChange={(e) => set('description', e.target.value)} required />
         </Field>
-        <p className="subtle">Anexos ainda não estão disponíveis: arquivos só serão aceitos quando o armazenamento criptografado estiver em produção.</p>
+        <p className="subtle">Ainda não é possível anexar arquivos. Se precisar mostrar uma tela, descreva o caminho e a mensagem que apareceu.</p>
         <ErrorAlert error={error} />
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button type="button" className="btn" onClick={onClose}>Cancelar</button>

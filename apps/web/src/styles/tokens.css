@@ -1,78 +1,283 @@
-/* Tokens da coleção "Tokens" do protótipo Fichaclin no Figma (modos Claro e Escuro). */
-:root {
-  --brand-primary: #0f766e;
-  --brand-primary-hover: #115e59;
-  --brand-primary-soft: #e3f2f0;
-  --neutral-bg: #f3f5f7;
-  --neutral-surface: #ffffff;
-  --neutral-surface-alt: #f8fafb;
-  --neutral-border: #e2e6ea;
-  --neutral-border-strong: #cbd2d9;
-  --text-default: #1c2430;
-  --text-muted: #5b6573;
-  --text-subtle: #8a94a1;
-  --text-on-primary: #ffffff;
-  --sidebar-bg: #f6f7f8;
-  --sidebar-text: #4b5563;
-  --sidebar-text-strong: #1c2430;
-  --sidebar-active: #e8ebee;
-  --sidebar-border: #e2e6ea;
-  --success: #15803d;
-  --success-soft: #e6f4ea;
-  --warning: #b45309;
-  --warning-soft: #fcf1de;
-  --danger: #b42318;
-  --danger-soft: #fbe9e7;
-  --info: #1d4ed8;
-  --info-soft: #e8eefc;
-  --odonto-carie: #d92d20;
-  --odonto-restauracao: #2563eb;
-  --odonto-canal: #7c3aed;
-  --odonto-coroa: #d97706;
-  --odonto-extracao: #1c2430;
-  --odonto-higido: #ffffff;
-  --odonto-contorno: #9aa5b1;
+/*
+ * Fichaclin — tokens do sistema visual.
+ *
+ * Três camadas:
+ * 1. Base neutra por modo: claro (branco levemente aquecido) e escuro (grafite). É a mesma em todas as
+ *    paletas: a paleta aparece nos destaques e nos elementos interativos, nunca no fundo.
+ * 2. Paleta: só valores crus, num bloco [data-palette='…']: --pal-l-* (modo claro), --pal-d-* (modo
+ *    escuro) e --pal-brand-* (painel da tela de entrada). Nova paleta = um bloco novo; nada mais muda.
+ * 3. Tokens semânticos (--color-primary, --nav-active-bg, --focus-ring…): o que os componentes usam.
+ *    O modo escuro só troca a origem (--pal-l-* → --pal-d-*) e a base neutra.
+ *
+ * O atributo data-palette também vale dentro da página (ex.: prévia de cada paleta em Aparência): os
+ * tokens semânticos são recalculados naquele trecho.
+ * Fixos em todas as paletas: cores de estado (sucesso, alerta, erro, informação), odontograma e tipos de
+ * compromisso da agenda. Trocar de paleta não muda o significado de nada.
+ * Contraste conferido por `npm run check:contrast -w apps/web` (WCAG AA).
+ * Os nomes antigos (--brand-primary, --text-muted…) continuam valendo como apelidos.
+ */
 
-  --radius: 4px;
-  --radius-lg: 6px;
+/* =====================================================================
+   1. Base neutra (modo claro) e elementos que não dependem da paleta
+   ===================================================================== */
+:root {
+  --neutral-bg: #faf9f6;
+  --neutral-surface: #ffffff;
+  --neutral-surface-alt: #f4f3ef;
+  --neutral-border: #e5e3dd;
+  --neutral-border-strong: #cfcbc2;
+  --input-border: #8a9395;
+
+  --text-default: #17282b;
+  --text-muted: #46555a;
+  --text-subtle: #5f6c6f;
+
+  --sidebar-bg: #f4f3ef;
+  --sidebar-text: #3e4d51;
+  --sidebar-text-strong: #17282b;
+  --sidebar-border: #e5e3dd;
+
+  /* Estados */
+  --success: #1d7a4e;
+  --success-soft: #e4f4eb;
+  --warning: #8a5300;
+  --warning-soft: #fcf0da;
+  --danger: #b3261e;
+  --danger-soft: #fbe8e6;
+  --info: #1f5fa8;
+  --info-soft: #e7f0fa;
+
+  /* Odontograma */
+  --odonto-carie: #c8372d;
+  --odonto-restauracao: #2e6cc9;
+  --odonto-canal: #7346c2;
+  --odonto-coroa: #b7790f;
+  --odonto-extracao: #24313a;
+  --odonto-higido: #ffffff;
+  --odonto-contorno: #6f7c80;
+
+  /* Tipos de compromisso da agenda (consulta e retorno não podem se confundir com a paleta escolhida) */
+  --kind-consulta: #1f7a72;
+  --kind-consulta-soft: #e2f2ef;
+  --kind-retorno: #2e6cc9;
+  --kind-retorno-soft: #e6effa;
+
+  /* Superfície invertida (aviso temporário) */
+  --inverse-bg: #1d2427;
+  --inverse-text: #f1f3f4;
+  --inverse-danger: #ffb4aa;
+
+  /* Fundo de imagens clínicas (radiografias): sempre escuro, como no negatoscópio, nos dois modos */
+  --media-bg: #1d2427;
+  /* Modelo 3D: esmalte e gengiva (anatômicos, fixos em todas as paletas) */
+  /* Modelo 3D (anatômico, igual nos dois modos e em todas as paletas): esmalte (corpo, colo e borda incisal),
+     raiz, gengiva inserida e mucosa, palato e língua. */
+  --model-tooth: #efe9dc;
+  --model-tooth-neck: #e2d0aa;
+  --model-tooth-edge: #f3f5f4;
+  --model-root: #dcc79c;
+  --model-gum: #e3938c;
+  --model-gum-deep: #c25a5c;
+  --model-palate: #dd8e86;
+  --model-tongue: #d2716b;
+  --model-bone: #d6c6a6;
+  --model-bone-deep: #a38a62;
+  --model-dentin: #e6cf9a;
+  --model-pulp: #e39aa0;
+  --model-lesion: #5a2a2a;
+
+  /* Fundo atrás de diálogos e da gaveta do menu */
+  --scrim: rgba(12, 16, 18, 0.5);
+
+  /* Tipografia: fontes do sistema (nenhum arquivo externo). Números tabulares em horários e tabelas. */
+  --font: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif;
+  --font-display: 'Inter', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 19px;
+  --fs-2xl: 23px;
+  --fs-3xl: 30px;
+
+  /* Espaçamento (múltiplos de 4) */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+
+  /* Forma: controles levemente arredondados; painéis um pouco mais. */
+  --radius: 6px;
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+
+  /* Sombra só no que flutua (menus, avisos, diálogos). Superfícies no fluxo usam borda. */
   --shadow: none;
-  --font: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --shadow-raise: 0 1px 2px rgba(17, 22, 26, 0.06), 0 4px 14px rgba(17, 22, 26, 0.08);
+  --shadow-overlay: 0 18px 48px rgba(17, 22, 26, 0.22);
+
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-1: 120ms;
+  --dur-2: 180ms;
+  --dur-3: 260ms;
+
+  --z-sticky: 20;
+  --z-drawer: 30;
+  --z-popover: 40;
+  --z-overlay: 50;
+  --z-toast: 60;
+
   color-scheme: light;
 }
 
+/* =====================================================================
+   2. Paletas (valores crus). Verde Fichaclin é a identidade padrão do produto.
+   ===================================================================== */
+:root, [data-palette='verde'] {
+  --pal-l-primary: #0e4a4f; --pal-l-primary-hover: #0a3b3f; --pal-l-primary-active: #082f33; --pal-l-on-primary: #ffffff;
+  --pal-l-soft: #e6f1ef; --pal-l-ink: #0b3e42; --pal-l-accent: #5fd3b3; --pal-l-accent-soft: #d9f3ea;
+  --pal-d-primary: #5fd3b3; --pal-d-primary-hover: #7addc2; --pal-d-primary-active: #4cc3a3; --pal-d-on-primary: #062a26;
+  --pal-d-soft: #1c3431; --pal-d-ink: #86e0c8; --pal-d-accent: #5fd3b3; --pal-d-accent-soft: #1d3a35;
+  --pal-brand-surface: #0a3236; --pal-brand-ink: #f1f8f6; --pal-brand-muted: #bcd8d4; --pal-brand-glow: rgba(95, 211, 179, 0.16);
+}
+/* Clássico: grafite e cinzas. Como a cor do link é quase a do texto, o link é sempre sublinhado. */
+[data-palette='classico'] {
+  --pal-l-primary: #2f363b; --pal-l-primary-hover: #23292d; --pal-l-primary-active: #1a1e21; --pal-l-on-primary: #ffffff;
+  --pal-l-soft: #eceeef; --pal-l-ink: #272d31; --pal-l-accent: #7b868d; --pal-l-accent-soft: #e4e7e9;
+  --pal-d-primary: #d6dbde; --pal-d-primary-hover: #e6e9eb; --pal-d-primary-active: #c3c9cd; --pal-d-on-primary: #15181a;
+  --pal-d-soft: #2b3034; --pal-d-ink: #e1e5e8; --pal-d-accent: #a2acb2; --pal-d-accent-soft: #2c3237;
+  --pal-brand-surface: #1d2225; --pal-brand-ink: #f0f2f3; --pal-brand-muted: #b9c1c6; --pal-brand-glow: rgba(255, 255, 255, 0.07);
+  --pal-link-decoration: underline;
+}
+[data-palette='azul'] {
+  --pal-l-primary: #1d4f91; --pal-l-primary-hover: #173f75; --pal-l-primary-active: #12335f; --pal-l-on-primary: #ffffff;
+  --pal-l-soft: #e8eef8; --pal-l-ink: #173e73; --pal-l-accent: #4a8fdb; --pal-l-accent-soft: #deebfa;
+  --pal-d-primary: #8cb4ec; --pal-d-primary-hover: #a6c5f1; --pal-d-primary-active: #77a5e7; --pal-d-on-primary: #0a1a30;
+  --pal-d-soft: #1e2a3b; --pal-d-ink: #aecaf2; --pal-d-accent: #5d9be3; --pal-d-accent-soft: #1d2c40;
+  --pal-brand-surface: #0f2441; --pal-brand-ink: #edf3fb; --pal-brand-muted: #b6c8e1; --pal-brand-glow: rgba(74, 143, 219, 0.24);
+}
+/* Rosa queimado e rosé: puxado para o malva, longe do vermelho de erro. */
+[data-palette='rosa'] {
+  --pal-l-primary: #9c4a62; --pal-l-primary-hover: #843e53; --pal-l-primary-active: #6e3445; --pal-l-on-primary: #ffffff;
+  --pal-l-soft: #f7eaee; --pal-l-ink: #7c394c; --pal-l-accent: #d88aa1; --pal-l-accent-soft: #fae6ec;
+  --pal-d-primary: #eaa6bf; --pal-d-primary-hover: #f0bacd; --pal-d-primary-active: #df91ae; --pal-d-on-primary: #3a1423;
+  --pal-d-soft: #34252b; --pal-d-ink: #f2c1d2; --pal-d-accent: #d88aa1; --pal-d-accent-soft: #3a2830;
+  --pal-brand-surface: #3a1c27; --pal-brand-ink: #fbeff3; --pal-brand-muted: #e3bfca; --pal-brand-glow: rgba(216, 138, 161, 0.24);
+}
+[data-palette='violeta'] {
+  --pal-l-primary: #5b3f9c; --pal-l-primary-hover: #4b3384; --pal-l-primary-active: #3d2a6d; --pal-l-on-primary: #ffffff;
+  --pal-l-soft: #f0ebfa; --pal-l-ink: #4a3285; --pal-l-accent: #a28de0; --pal-l-accent-soft: #ece6fb;
+  --pal-d-primary: #b9a7f1; --pal-d-primary-hover: #cabcf5; --pal-d-primary-active: #a793eb; --pal-d-on-primary: #1c1335;
+  --pal-d-soft: #2a2639; --pal-d-ink: #cec2f6; --pal-d-accent: #9b84e3; --pal-d-accent-soft: #2d2741;
+  --pal-brand-surface: #221a3e; --pal-brand-ink: #f2eefc; --pal-brand-muted: #cbc1e8; --pal-brand-glow: rgba(162, 141, 224, 0.26);
+}
+
+/* =====================================================================
+   3. Tokens semânticos (modo claro)
+   ===================================================================== */
+:root, [data-palette] {
+  --color-primary: var(--pal-l-primary);
+  --color-primary-hover: var(--pal-l-primary-hover);
+  --color-primary-active: var(--pal-l-primary-active);
+  --color-on-primary: var(--pal-l-on-primary);
+  --color-primary-soft: var(--pal-l-soft);
+  --color-primary-ink: var(--pal-l-ink);
+  --color-accent: var(--pal-l-accent);
+  --color-accent-soft: var(--pal-l-accent-soft);
+  --color-link: var(--pal-l-primary);
+  --color-link-hover: var(--pal-l-primary-hover);
+  --inverse-accent: var(--pal-d-primary);
+
+  --link-decoration: var(--pal-link-decoration, none);
+  --color-focus: var(--color-primary);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--color-focus) 26%, transparent);
+  --color-selection: var(--color-accent-soft);
+  --nav-active-bg: var(--color-primary-soft);
+  --nav-active-ink: var(--color-primary-ink);
+  --nav-active-bar: var(--color-primary);
+  --nav-hover-bg: color-mix(in srgb, var(--color-primary-soft) 70%, transparent);
+  --brand-surface: var(--pal-brand-surface);
+  --brand-surface-ink: var(--pal-brand-ink);
+  --brand-surface-muted: var(--pal-brand-muted);
+  --brand-glow: var(--pal-brand-glow);
+
+  /* Apelidos usados pelas telas */
+  --brand-primary: var(--color-primary);
+  --brand-primary-hover: var(--color-primary-hover);
+  --brand-primary-soft: var(--color-primary-soft);
+  --brand-ink: var(--color-primary-ink);
+  --text-on-primary: var(--color-on-primary);
+  --mint: var(--color-accent);
+  --mint-soft: var(--color-accent-soft);
+  --sidebar-active: var(--nav-active-bg);
+}
+
+/* =====================================================================
+   Modo escuro: base grafite neutra; a paleta fica nos destaques.
+   ===================================================================== */
 :root[data-theme='dark'] {
-  --brand-primary: #3a8f87;
-  --brand-primary-hover: #33807a;
-  --brand-primary-soft: #1d2a29;
-  --neutral-bg: #111315;
-  --neutral-surface: #181b1f;
-  --neutral-surface-alt: #1e2227;
-  --neutral-border: #2a2f36;
-  --neutral-border-strong: #363c44;
-  --text-default: #e4e6e9;
-  --text-muted: #a0a6ae;
-  --text-subtle: #7d838b;
-  --text-on-primary: #ffffff;
-  --sidebar-bg: #15181b;
-  --sidebar-text: #a0a6ae;
-  --sidebar-text-strong: #e4e6e9;
-  --sidebar-active: #23272d;
-  --sidebar-border: #23272d;
-  --success: #6faf86;
-  --success-soft: #1b2620;
-  --warning: #d3a15a;
-  --warning-soft: #2a2419;
-  --danger: #e07a72;
-  --danger-soft: #2e1e1d;
-  --info: #8fa8cf;
-  --info-soft: #1c2330;
-  --odonto-carie: #d9534a;
-  --odonto-restauracao: #5b8bd6;
-  --odonto-canal: #8e73c9;
-  --odonto-coroa: #c99a4a;
-  --odonto-extracao: #e4e6e9;
-  --odonto-higido: #2a2f36;
-  --odonto-contorno: #6e757e;
-  --shadow: none;
+  --neutral-bg: #121416;
+  --neutral-surface: #1a1d20;
+  --neutral-surface-alt: #212428;
+  --neutral-border: #2d3236;
+  --neutral-border-strong: #3c4247;
+  --input-border: #6d767c;
+
+  --text-default: #e8eaec;
+  --text-muted: #b4babf;
+  --text-subtle: #9ba2a8;
+
+  --sidebar-bg: #16181b;
+  --sidebar-text: #b4babf;
+  --sidebar-text-strong: #e8eaec;
+  --sidebar-border: #272a2e;
+
+  --success: #6ccb98;
+  --success-soft: #172a20;
+  --warning: #e3b061;
+  --warning-soft: #2e2617;
+  --danger: #f08a80;
+  --danger-soft: #361d1c;
+  --info: #8db6ea;
+  --info-soft: #192739;
+
+  --odonto-carie: #e0665d;
+  --odonto-restauracao: #6e9ce4;
+  --odonto-canal: #a487dc;
+  --odonto-coroa: #d9a443;
+  --odonto-extracao: #e8eaec;
+  --odonto-higido: #23272b;
+  --odonto-contorno: #8f989e;
+
+  --kind-consulta: #56c4b5;
+  --kind-consulta-soft: #1a2f2c;
+  --kind-retorno: #7ea9e8;
+  --kind-retorno-soft: #1a2638;
+
+  --inverse-bg: #eceef0;
+  --inverse-text: #16191c;
+  --inverse-danger: #b3261e;
+
+  --media-bg: #0b0c0d;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --shadow-raise: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 18px rgba(0, 0, 0, 0.35);
+  --shadow-overlay: 0 18px 48px rgba(0, 0, 0, 0.55);
   color-scheme: dark;
+}
+:root[data-theme='dark'], :root[data-theme='dark'] [data-palette] {
+  --color-primary: var(--pal-d-primary);
+  --color-primary-hover: var(--pal-d-primary-hover);
+  --color-primary-active: var(--pal-d-primary-active);
+  --color-on-primary: var(--pal-d-on-primary);
+  --color-primary-soft: var(--pal-d-soft);
+  --color-primary-ink: var(--pal-d-ink);
+  --color-accent: var(--pal-d-accent);
+  --color-accent-soft: var(--pal-d-accent-soft);
+  --color-link: var(--pal-d-primary);
+  --color-link-hover: var(--pal-d-primary-hover);
+  --inverse-accent: var(--pal-l-primary);
 }

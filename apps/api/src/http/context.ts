@@ -1,12 +1,15 @@
 import type { FastifyReply, FastifyRequest, preHandlerHookHandler } from 'fastify';
 import type { PoolClient } from 'pg';
-import { config } from '../config.js';
 import { getPool } from '../db/pool.js';
 import { withTenant } from '../db/tenant.js';
+import { config } from '../config.js';
 import { effectivePermissions, type Permission, type Role } from '../domain/permissions.js';
+import { entitlements, type ExtraFeature, type Limits } from '../domain/entitlements.js';
 import { findSession } from '../services/session.js';
 import { audit, type AuditEvent } from '../services/audit.js';
 import { forbidden, HttpError, unauthorized } from './errors.js';
+
+export type BillingStatus = 'trial' | 'active' | 'suspended';
 
 export interface AuthContext {
   sessionId: string;
@@ -17,7 +20,14 @@ export interface AuthContext {
   clinicId: string | null;
   role: Role | null;
   permissions: Permission[];
-  billingStatus: string | null;
+  /** Situação EFETIVA: teste vencido já conta como suspenso, mesmo antes da rotina gravar a mudança. */
+  billingStatus: BillingStatus | null;
+  suspensionReason: string | null;
+  trialEndsAt: string | null;
+  trialDaysLeft: number | null;
+  plan: string | null;
+  features: ExtraFeature[];
+  limits: Limits;
 }
 
 declare module 'fastify' {
@@ -27,8 +37,8 @@ declare module 'fastify' {
 }
 
 /** Documentos vigentes (última versão de Termos e Política) ainda não aceitos pelo usuário. REQ-03 */
-export async function pendingLegalDocs(userId: string) {
-  const { rows } = await getPool().query(
+export async function pendingLegalDocs(userId: string, db: Pick<PoolClient, 'query'> = getPool()) {
+  const { rows } = await db.query(
     `SELECT d.id, d.kind, d.version, d.title
        FROM legal_documents d
       WHERE d.kind IN ('terms', 'privacy')
@@ -40,7 +50,17 @@ export async function pendingLegalDocs(userId: string) {
   return rows as AuthContext['pendingLegal'];
 }
 
-/** Hook global: resolve sessão, vínculo e permissões. */
+interface ClinicState {
+  billing_status: BillingStatus;
+  suspension_reason: string | null;
+  trial_ends_at: Date | null;
+  trial_expired: boolean;
+  trial_days_left: number | null;
+  plan: string | null;
+  feature_overrides: unknown;
+}
+
+/** Hook global: resolve sessão, vínculo, permissões e a situação do consultório. */
 export async function loadAuth(req: FastifyRequest): Promise<void> {
   req.auth = null;
   const token = req.cookies?.[config.session.cookieName];
@@ -54,27 +74,43 @@ export async function loadAuth(req: FastifyRequest): Promise<void> {
       [session.user_id],
     );
     const current = memberships.rows.find((m) => m.clinic_id === session.clinic_id) ?? null;
-    let billingStatus: string | null = null;
+    let clinic: ClinicState | null = null;
     if (current) {
-      const c = await db.query<{ billing_status: string }>('SELECT billing_status FROM clinics WHERE id = $1', [
-        current.clinic_id,
-      ]);
-      billingStatus = c.rows[0]?.billing_status ?? null;
+      // Comparação feita no banco (now() do Postgres): não depende do fuso nem do relógio do servidor da API.
+      const c = await db.query<ClinicState>(
+        `SELECT billing_status, suspension_reason, trial_ends_at, plan, feature_overrides,
+                (billing_status = 'trial' AND trial_ends_at IS NOT NULL AND trial_ends_at <= now()) AS trial_expired,
+                CASE WHEN billing_status = 'trial' AND trial_ends_at IS NOT NULL
+                     THEN greatest(0, ceil(extract(epoch FROM trial_ends_at - now()) / 86400))::int END AS trial_days_left
+           FROM clinics WHERE id = $1`,
+        [current.clinic_id],
+      );
+      clinic = c.rows[0] ?? null;
     }
-    return { current, billingStatus };
+    const pendingLegal = await pendingLegalDocs(session.user_id, db);
+    return { current, clinic, pendingLegal };
   });
 
+  const c = ctx.clinic;
+  const status: BillingStatus | null = !c ? null : c.trial_expired ? 'suspended' : c.billing_status;
+  const ent = entitlements({ status, plan: c?.plan ?? null, overrides: c?.feature_overrides });
   req.auth = {
     sessionId: session.id,
     userId: session.user_id,
     mfaVerified: session.mfa_verified,
     // Decidido no login (ver routes/auth.ts): mudar a política não derruba a sessão em uso.
     mfaRequired: session.mfa_required,
-    pendingLegal: await pendingLegalDocs(session.user_id),
+    pendingLegal: ctx.pendingLegal,
     clinicId: ctx.current ? session.clinic_id : null,
     role: ctx.current?.role ?? null,
     permissions: ctx.current ? effectivePermissions(ctx.current.role, ctx.current.permissions) : [],
-    billingStatus: ctx.billingStatus,
+    billingStatus: status,
+    suspensionReason: c ? (c.trial_expired ? 'trial_expired' : c.suspension_reason) : null,
+    trialEndsAt: c?.trial_ends_at ? new Date(c.trial_ends_at).toISOString() : null,
+    trialDaysLeft: c && !c.trial_expired ? c.trial_days_left : null,
+    plan: c?.plan ?? null,
+    features: ent.features,
+    limits: ent.limits,
   };
 }
 
@@ -113,11 +149,27 @@ export function requirePermission(p: Permission): Guard {
   };
 }
 
-/** REQ-32: consultório suspenso por inadimplência não grava, mas continua lendo e exportando. */
+/** Recurso EXTRA do plano do consultório (domain/entitlements.ts). Essenciais nunca usam esta guarda. */
+export function requireFeature(f: ExtraFeature): Guard {
+  return async (req) => {
+    if (!req.auth?.features.includes(f)) {
+      throw new HttpError(403, 'PLAN_FEATURE', 'Este recurso não está incluído no plano do consultório. Fale com o suporte.');
+    }
+  };
+}
+
+/**
+ * REQ-32: só grava quem está em teste vigente ou ativo. Suspenso (inadimplência ou teste encerrado)
+ * continua lendo, exportando e usando o suporte. Situação indeterminada também não grava (falha segura).
+ */
 export const requireWritable: Guard = async (req) => {
-  if (req.auth?.billingStatus === 'suspended') {
-    throw new HttpError(402, 'CLINIC_SUSPENDED', 'Consultório suspenso por inadimplência: somente leitura e exportação');
+  const s = req.auth?.billingStatus;
+  if (s === 'trial' || s === 'active') return;
+  if (req.auth?.suspensionReason === 'trial_expired') {
+    throw new HttpError(402, 'TRIAL_EXPIRED',
+      'O período de teste terminou. Os dados continuam disponíveis para consulta e exportação; fale com o suporte para contratar.');
   }
+  throw new HttpError(402, 'CLINIC_SUSPENDED', 'Consultório suspenso por inadimplência: somente leitura e exportação');
 };
 
 export const authed = [requireSession, requireMfa, requireTerms] as preHandlerHookHandler[];

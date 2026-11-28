@@ -15,6 +15,11 @@ import {
 } from '../domain/patient.js';
 
 const idParam = z.object({ id: z.string().uuid() });
+const LIST_LIMIT = 200;
+
+/** Minúsculas e sem acentos, no próprio banco (sem extensão unaccent): "joao" encontra "João". */
+const FOLD = (expr: string) =>
+  `translate(lower(${expr}), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')`;
 
 export const PATIENT_COLUMNS = `id, full_name AS "fullName", social_name AS "socialName", birth_date AS "birthDate",
   cpf, sex, profession, marital_status AS "maritalStatus", phone, email, address, notes, guardian, active,
@@ -53,25 +58,45 @@ export async function patientRoutes(app: FastifyInstance) {
   // 02 — Lista / busca de pacientes
   app.get('/api/patients', { preHandler: guards(requirePermission('patients:read')) }, async (req) => {
     const q = z
-      .object({ q: z.string().optional(), status: z.enum(['active', 'inactive', 'all']).default('active') })
+      .object({ q: z.string().trim().max(100).optional(), status: z.enum(['active', 'inactive', 'all']).default('active') })
       .parse(req.query);
+    const clinical = auth(req).permissions.includes('clinical:read');
     return tenant(req, async (db) => {
       const params: unknown[] = [];
       const where: string[] = [];
-      if (q.status !== 'all') where.push(`p.active = ${q.status === 'active'}`);
-      if (q.q) {
-        params.push(`%${q.q}%`);
-        where.push(`(p.full_name ILIKE $${params.length} OR p.cpf ILIKE $${params.length} OR p.phone ILIKE $${params.length})`);
+      if (q.status !== 'all') {
+        params.push(q.status === 'active');
+        where.push(`p.active = $${params.length}`);
       }
+      if (q.q) {
+        // Nome civil ou social, sem diferenciar acentos; CPF e telefone com ou sem máscara.
+        const text = q.q.replace(/[\\%_]/g, (c) => `\\${c}`);
+        params.push(`%${text}%`);
+        const t = params.length;
+        const ors = [`${FOLD('p.full_name')} LIKE ${FOLD(`$${t}`)}`, `${FOLD("coalesce(p.social_name, '')")} LIKE ${FOLD(`$${t}`)}`];
+        const digits = q.q.replace(/\D/g, '');
+        if (digits.length >= 3) {
+          params.push(`%${digits}%`);
+          const d = params.length;
+          ors.push(`regexp_replace(coalesce(p.cpf, ''), '\\D', '', 'g') LIKE $${d}`, `regexp_replace(p.phone, '\\D', '', 'g') LIKE $${d}`);
+        }
+        where.push(`(${ors.join(' OR ')})`);
+      }
+      // "Última visita": atendimento concluído na agenda; para quem vê dados clínicos, também o último registro clínico.
+      const lastVisit = clinical
+        ? `greatest((SELECT max(e.created_at) FROM clinical_entries e WHERE e.patient_id = p.id),
+                    (SELECT max(a.starts_at) FROM agenda_events a WHERE a.patient_id = p.id AND a.status = 'concluido'))`
+        : `(SELECT max(a.starts_at) FROM agenda_events a WHERE a.patient_id = p.id AND a.status = 'concluido')`;
       const { rows } = await db.query(
         `SELECT p.id, p.full_name AS "fullName", p.social_name AS "socialName", p.birth_date AS "birthDate",
-                p.phone, p.cpf, p.active, p.guardian IS NOT NULL AS "hasGuardian",
-                (SELECT max(e.created_at) FROM clinical_entries e WHERE e.patient_id = p.id) AS "lastVisit"
+                p.phone, p.cpf, p.active, p.guardian IS NOT NULL AS "hasGuardian", ${lastVisit} AS "lastVisit",
+                (SELECT min(a.starts_at) FROM agenda_events a WHERE a.patient_id = p.id AND a.starts_at > now()
+                    AND a.status IN ('agendado', 'confirmado')) AS "nextAppointment"
            FROM patients p ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-          ORDER BY p.full_name LIMIT 200`,
+          ORDER BY p.full_name LIMIT ${LIST_LIMIT + 1}`,
         params,
       );
-      return { patients: rows };
+      return { patients: rows.slice(0, LIST_LIMIT), hasMore: rows.length > LIST_LIMIT };
     });
   });
 
@@ -119,7 +144,7 @@ export async function patientRoutes(app: FastifyInstance) {
     const input = patientInputSchema.parse(req.body);
     const guardian = checkPatient(input);
     return tenant(req, async (db) => {
-      await loadPatient(db, id);
+      const before = await loadPatient(db, id);
       await db.query(
         `UPDATE patients SET full_name=$2, social_name=$3, birth_date=$4, cpf=$5, sex=$6, profession=$7,
                 marital_status=$8, phone=$9, email=$10, address=$11, notes=$12, guardian=$13 WHERE id=$1`,
@@ -129,7 +154,23 @@ export async function patientRoutes(app: FastifyInstance) {
           input.notes ?? null, guardian,
         ],
       );
-      await auditFor(req, db, { action: 'patient.update', entity: 'patient', entityId: id, patientId: id });
+      // Auditoria guarda QUAIS campos mudaram (nomes), não os valores: minimização de dados pessoais.
+      const after: Record<string, unknown> = {
+        fullName: input.fullName, socialName: input.socialName ?? null, birthDate: input.birthDate, cpf: input.cpf ?? null,
+        sex: input.sex ?? null, profession: input.profession ?? null, maritalStatus: input.maritalStatus ?? null, phone: input.phone,
+        email: input.email || null, address: input.address, notes: input.notes ?? null, guardian,
+      };
+      // Comparação estável: datas no formato do banco, objetos com chaves ordenadas e campos vazios como null.
+      const norm = (v: unknown): string => {
+        if (v instanceof Date) return JSON.stringify(v.toISOString().slice(0, 10));
+        if (v && typeof v === 'object') {
+          const o = v as Record<string, unknown>;
+          return `{${Object.keys(o).filter((k) => o[k] !== '' && o[k] != null).sort().map((k) => `${k}:${norm(o[k])}`).join(',')}}`;
+        }
+        return JSON.stringify(v === '' || v === undefined ? null : v);
+      };
+      const changed = Object.keys(after).filter((k) => norm((before as Record<string, unknown>)[k]) !== norm(after[k]));
+      await auditFor(req, db, { action: 'patient.update', entity: 'patient', entityId: id, patientId: id, metadata: { changed } });
       return { ok: true };
     });
   });

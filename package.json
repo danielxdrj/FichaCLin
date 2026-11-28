@@ -15,7 +15,11 @@
     "db:migrate": "npm run db:migrate -w apps/api",
     "db:seed": "npm run db:seed -w apps/api",
     "dev:totp": "npm run dev:totp -w apps/api",
-    "user:create": "npm run user:create -w apps/api --"
+    "user:create": "npm run user:create -w apps/api --",
+    "user:reset-link": "npm run user:reset-link -w apps/api --",
+    "db:seed:demo": "npm run db:seed:demo -w apps/api",
+    "demo:setup": "npm run demo:setup -w apps/api",
+    "dev:demo": "concurrently -n api,web -c cyan,green \"npm run dev:demo -w apps/api\" \"npm run dev -w apps/web\""
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

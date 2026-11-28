@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { formatDate, formatDateTime } from '../lib/format';
-import { ErrorAlert } from '../components/ui';
-import { STATUS } from './record/OdontogramTab';
+import { ErrorAlert, Skeleton, usePageTitle } from '../components/ui';
+import { STATUS } from '../components/Tooth';
 import { CONSENT_LABELS } from './PatientForm';
 import { consentDetail, consentStatus } from '../lib/consent';
 
@@ -15,6 +15,7 @@ export function ExportPage() {
   const { id } = useParams();
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<unknown>(null);
+  usePageTitle('Exportar prontuário');
 
   useEffect(() => {
     api(`/patients/${id}/export`).then(setData).catch(setError);
@@ -26,11 +27,11 @@ export function ExportPage() {
     a.href = URL.createObjectURL(blob);
     a.download = `prontuario-${id}.json`;
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
   }
 
-  if (error) return <div className="content"><ErrorAlert error={error} /></div>;
-  if (!data) return <div className="empty">Gerando exportação…</div>;
+  if (error) return <div className="content stack"><Link to={`/pacientes/${id}`} className="btn btn-sm" style={{ alignSelf: 'flex-start' }}>Voltar</Link><ErrorAlert error={error} /></div>;
+  if (!data) return <div className="content"><Skeleton lines={10} /></div>;
   const p = data.patient;
 
   return (
@@ -41,13 +42,17 @@ export function ExportPage() {
         <button className="btn btn-sm" onClick={downloadJson}>Baixar dados estruturados (JSON)</button>
         <button className="btn btn-sm btn-primary" onClick={() => window.print()}>Imprimir / salvar em PDF</button>
       </div>
-      <article className="print-page">
-        <header>
-          <h1>Prontuário odontológico</h1>
-          <p>{data.clinic.legalName || data.clinic.name}{data.clinic.cnpj ? ` · CNPJ ${data.clinic.cnpj}` : ''}</p>
-          <p>Responsável técnico: {data.clinic.techLeadName ?? '—'} {data.clinic.techLeadCro ?? ''}</p>
-          <p style={{ fontSize: 12, color: '#555' }}>Gerado em {formatDateTime(data.generatedAt)} · formato {data.format}</p>
+      {/* Documento: sempre claro; leva a cor da marca do consultório (se definida), não a paleta pessoal. */}
+      <article className="print-page" style={data.clinic.brandColor ? ({ '--print-brand': data.clinic.brandColor } as CSSProperties) : undefined}>
+        <header className="print-head">
+          {data.clinic.logo && <img src={data.clinic.logo} alt="" />}
+          <div>
+            <h1>Prontuário odontológico</h1>
+            <p><strong>{data.clinic.legalName || data.clinic.name}</strong>{data.clinic.cnpj ? `, CNPJ ${data.clinic.cnpj}` : ''}{data.clinic.phone ? `, ${data.clinic.phone}` : ''}</p>
+            <p>Responsável técnico: {data.clinic.techLeadName ?? '—'} {data.clinic.techLeadCro ?? ''}</p>
+          </div>
         </header>
+        <p style={{ fontSize: 12, color: '#56656a' }}>Gerado em {formatDateTime(data.generatedAt)}, formato {data.format}</p>
 
         <h2>Paciente</h2>
         <table><tbody>

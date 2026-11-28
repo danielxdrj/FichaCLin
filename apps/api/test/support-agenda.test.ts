@@ -15,6 +15,11 @@ let clinicB: string;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH';
 type Call = (method: Method, url: string, body?: unknown) => Promise<{ status: number; body: any }>;
 
+/** O mesmo código TOTP não vale duas vezes (anti-reuso): nos testes, vários logins seguidos usam o código do momento. */
+async function resetTotpStep(email: string) {
+  await owner.query('UPDATE users SET totp_last_step = NULL WHERE email = $1', [email]);
+}
+
 async function login(key: (typeof DEV_USERS)[number]['key'], clinic: string): Promise<{ call: Call }> {
   const user = DEV_USERS.find((u) => u.key === key)!;
   const res = await app.inject({
@@ -27,7 +32,10 @@ async function login(key: (typeof DEV_USERS)[number]['key'], clinic: string): Pr
     return { status: r.statusCode, body: r.body ? JSON.parse(r.body) : null };
   };
   const me = (await call('GET', '/api/auth/me')).body;
-  if (me.mfa.required && !me.mfa.verified) await call('POST', '/api/auth/2fa/verify', { code: currentTotp(user.totp!) });
+  if (me.mfa.required && !me.mfa.verified) {
+    await resetTotpStep(user.email);
+    await call('POST', '/api/auth/2fa/verify', { code: currentTotp(user.totp!) });
+  }
   const pending = (await call('GET', '/api/legal/pending')).body.documents;
   if (pending.length) await call('POST', '/api/legal/accept', { documentIds: pending.map((d: any) => d.id) });
   expect((await call('POST', '/api/auth/select-clinic', { clinicId: clinic })).status).toBe(200);
@@ -161,7 +169,7 @@ describe('Agenda', () => {
     const list = (await camila.call('GET', `/api/agenda?from=${encodeURIComponent(at(0))}&to=${encodeURIComponent(at(24))}`)).body.events;
     expect(list.some((e: any) => e.id === r.body.id)).toBe(true);
     const ev = await owner.query("SELECT metadata FROM audit_log WHERE action = 'agenda.create' AND entity_id = $1", [r.body.id]);
-    expect(ev.rows[0].metadata).toEqual({ kind: 'consulta' });
+    expect(ev.rows[0].metadata).toEqual({ kind: 'consulta', startsAt: at(9) });
   });
 
   it('valida horário, profissional e paciente do mesmo consultório', async () => {
@@ -205,9 +213,12 @@ describe('Exportação de todos os pacientes (REQ-06 / REQ-32 / REQ-35)', () => 
       return { status: r.statusCode, body: r.body ? JSON.parse(r.body) : null };
     };
     const me = (await c2('GET', '/api/auth/me')).body;
-    if (me.mfa.required && !me.mfa.verified) await c2('POST', '/api/auth/2fa/verify', { code: currentTotp(user.totp!) });
+    if (me.mfa.required && !me.mfa.verified) {
+      await resetTotpStep(user.email);
+      await c2('POST', '/api/auth/2fa/verify', { code: currentTotp(user.totp!) });
+    }
     await c2('POST', '/api/auth/select-clinic', { clinicId: clinic });
-    return (url: string) => app.inject({ method: 'GET', url, headers: { cookie } });
+    return (url: string) => app.inject({ method: 'GET', url, headers: { cookie, 'x-fichaclin': '1' } });
   }
 
   it('gera ZIP com índice, JSON e HTML de cada paciente do consultório, com filtro', async () => {

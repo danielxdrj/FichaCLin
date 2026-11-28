@@ -8,16 +8,16 @@ import { consentGrantor, isMinor } from '../domain/patient.js';
 import { loadPatient } from './patients.js';
 
 const questionSchema = z.object({
-  id: z.string().regex(/^[a-z0-9_-]+$/i),
-  text: z.string().trim().min(3),
+  id: z.string().regex(/^[a-z0-9_-]+$/i).max(60),
+  text: z.string().trim().min(3, 'Escreva o texto da pergunta').max(300),
   type: z.enum(['yesno', 'text']),
   alert: z.boolean().default(false), // resposta "sim" destacada como alerta clínico
-  section: z.string().trim().default('Geral'),
+  section: z.string().trim().max(80).default('Geral'),
 });
 
 const templateSchema = z.object({
-  title: z.string().trim().min(3),
-  questions: z.array(questionSchema).min(1).refine((qs) => new Set(qs.map((q) => q.id)).size === qs.length, 'IDs de pergunta repetidos'),
+  title: z.string().trim().min(3).max(120),
+  questions: z.array(questionSchema).min(1).max(100).refine((qs) => new Set(qs.map((q) => q.id)).size === qs.length, 'IDs de pergunta repetidos'),
 });
 
 async function currentTemplate(db: PoolClient) {
@@ -85,18 +85,32 @@ export async function anamnesisRoutes(app: FastifyInstance) {
     const body = z
       .object({
         templateId: z.string().uuid(),
-        answers: z.record(z.object({ value: z.union([z.boolean(), z.string()]).nullable(), note: z.string().optional() })),
+        answers: z.record(
+          z.object({ value: z.union([z.boolean(), z.string().max(2000)]).nullable(), note: z.string().max(1000).optional() }),
+        ),
         signerConfirmed: z.literal(true, { errorMap: () => ({ message: 'Confirme quem assina a anamnese' }) }),
       })
       .parse(req.body);
     const a = auth(req);
     const result = await tenant(req, async (db) => {
       const patient = await loadPatient(db, id);
+      // Mesma regra da evolução e do odontograma: paciente inativo não recebe novos registros clínicos.
+      if (!patient.active) throw badRequest('Paciente inativo: reative o cadastro antes de registrar a anamnese');
       const tpl = await currentTemplate(db);
       if (!tpl) throw notFound('Nenhum modelo de anamnese cadastrado');
       if (tpl.id !== body.templateId) throw badRequest('O modelo de anamnese mudou. Recarregue a página.');
       const unknown = Object.keys(body.answers).filter((k) => !tpl.questions.some((q: { id: string }) => q.id === k));
       if (unknown.length) throw badRequest('Resposta para pergunta inexistente', unknown);
+      const answered = Object.values(body.answers).filter((v) => v.value !== null && v.value !== '');
+      if (!answered.length) throw badRequest('Responda pelo menos uma pergunta antes de salvar');
+      // Tipo da resposta conforme o tipo da pergunta (Sim/Não × texto).
+      for (const q of tpl.questions as { id: string; type: string }[]) {
+        const v = body.answers[q.id]?.value;
+        if (v == null) continue;
+        if ((q.type === 'yesno' && typeof v !== 'boolean') || (q.type === 'text' && typeof v !== 'string')) {
+          throw badRequest('Resposta em formato inválido para a pergunta', [q.id]);
+        }
+      }
       // REQ-12: menor de idade — quem assina é o responsável legal.
       if (isMinor(patient.birthDate) && !patient.guardian) throw badRequest('Cadastre o responsável legal antes (REQ-11)');
       const signer = consentGrantor(patient);
