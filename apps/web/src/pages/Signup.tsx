@@ -61,6 +61,8 @@ export function SignupPage() {
   const { search } = useLocation();
   const { catalog } = usePlanCatalog();
   const [plan, setPlan] = useState<PlanKey | null>(() => planFromSearch(search));
+  // Botão "Assinar agora" do site: depois do cadastro, a tela do plano abre a confirmação do pedido de assinatura.
+  const subscribe = plan !== null && new URLSearchParams(search).get('assinar') === '1';
   const [attends, setAttends] = useState<boolean | null>(null);
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '', clinicName: '', cro: '' });
   const [accept, setAccept] = useState(false);
@@ -81,7 +83,8 @@ export function SignupPage() {
         attends, cro: attends ? form.cro : null, plan, acceptTerms: accept,
       });
       // A conta já nasceu com o plano: tira a escolha do endereço para a entrada seguir o caminho normal.
-      if (plan) navigate('/cadastro', { replace: true });
+      // Quem veio para assinar leva o plano escolhido até Workspace · Plano e assinatura.
+      if (plan) navigate(subscribe ? `/cadastro?plano=${plan}&assinar=1` : '/cadastro', { replace: true });
       await refresh();
     } catch (err) {
       setError(err);
@@ -92,9 +95,11 @@ export function SignupPage() {
   return (
     <AuthFrame>
       <div className="intro">
-        <h1>{plan ? 'Comece o teste grátis' : 'Crie a sua conta'}</h1>
+        <h1>{subscribe ? 'Assine o Fichaclin' : plan ? 'Comece o teste grátis' : 'Crie a sua conta'}</h1>
         <p>
-          {plan ? `${catalog?.trialDays ?? 7} dias no plano ${PLAN_LABEL[plan]}, sem cartão.` : 'Ao entrar, você escolhe o plano e começa o teste grátis, sem cartão.'}{' '}
+          {subscribe ? `Crie a conta e confirme o pedido de assinatura do plano ${PLAN_LABEL[plan]}. Os ${catalog?.trialDays ?? 7} dias grátis continuam valendo e nada é cobrado agora.`
+            : plan ? `${catalog?.trialDays ?? 7} dias no plano ${PLAN_LABEL[plan]}, sem cartão.`
+            : 'Ao entrar, você escolhe o plano e começa o teste grátis, sem cartão.'}{' '}
           Você será o Master da conta: quem administra as clínicas e responde pela assinatura.
         </p>
       </div>
@@ -148,7 +153,7 @@ export function SignupPage() {
         </Field>
         <TermsCheck checked={accept} onChange={setAccept} />
         <ErrorAlert error={error} />
-        <Button type="submit" variant="primary" size="lg" block busy={busy} busyLabel="Criando a conta…">Criar conta e começar</Button>
+        <Button type="submit" variant="primary" size="lg" block busy={busy} busyLabel="Criando a conta…">{subscribe ? 'Criar conta e assinar' : 'Criar conta e começar'}</Button>
       </form>
       <p className="auth-switch">Já usa o Fichaclin? <Link to="/">Entrar</Link></p>
     </AuthFrame>

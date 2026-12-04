@@ -171,6 +171,35 @@ DESCRIBE['account.plan_chosen'] = (e, who) => ({
   sentence: `${who} escolheu o plano ${PLAN_LABEL[e.metadata?.plan] ?? 'da conta'}. O plano vale para todas as clínicas da conta.`,
   lines: e.metadata?.trialEndsAt ? [['Teste grátis até', formatDateTime(e.metadata.trialEndsAt)]] : [],
 });
+DESCRIBE['account.subscription_requested'] = (e, who) => ({
+  sentence: `${who} pediu a assinatura do plano ${PLAN_LABEL[e.metadata?.plan] ?? ''}. A equipe do Fichaclin combina o pagamento e ativa a conta.`.replace('  ', ' '),
+  lines: [],
+});
+DESCRIBE['account.subscription_activated'] = (e) => ({
+  sentence: `A equipe do Fichaclin ativou a assinatura da conta${e.metadata?.plan ? `, no plano ${PLAN_LABEL[e.metadata.plan] ?? e.metadata.plan}` : ''}.`,
+  lines: e.metadata?.periodStart && e.metadata?.periodEnd
+    ? [['Primeiro período', `${formatDateTime(e.metadata.periodStart)} a ${formatDateTime(e.metadata.periodEnd)}`]] : [],
+});
+DESCRIBE['account.plan_changed'] = (e, who) => {
+  const m = e.metadata ?? {};
+  const to = PLAN_LABEL[m.to] ?? m.to ?? '';
+  const from = PLAN_LABEL[m.from] ?? m.from ?? '';
+  if (m.effect === 'cycle') return { sentence: `Na virada do ciclo, a conta passou do plano ${from} para o ${to}, como estava agendado.`, lines: [] };
+  if (m.effect === 'kept') return { sentence: `${who} desistiu da troca de plano agendada: a conta continua no ${to}.`, lines: [] };
+  if (m.effect === 'next_cycle') return { sentence: `${who} agendou a mudança do plano ${from} para o ${to}, a partir do próximo ciclo.`, lines: [] };
+  return {
+    sentence: `${who} mudou o plano da conta de ${from} para ${to}. A troca valeu na hora.`,
+    lines: typeof m.amountCents === 'number' ? [['Proporcional do ciclo', (m.amountCents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })]] : [],
+  };
+};
+DESCRIBE['account.cancel_requested'] = (e, who) => ({
+  sentence: `${who} pediu o cancelamento da assinatura. Ela continua ativa até o fim do período pago.`,
+  lines: e.metadata?.endsAt ? [['Ativa até', formatDateTime(e.metadata.endsAt)]] : [],
+});
+DESCRIBE['account.cancel_undone'] = (_e, who) => ({ sentence: `${who} desistiu de cancelar: a assinatura continua.`, lines: [] });
+DESCRIBE['account.subscription_canceled'] = () => ({
+  sentence: 'A assinatura terminou, como pedido no cancelamento. A conta ficou somente leitura; nenhum dado foi apagado.', lines: [],
+});
 DESCRIBE['account.master_added'] = (_e, who) => ({
   sentence: `${who} tornou uma pessoa Master da conta: ela passa a administrar todas as clínicas da conta.`, lines: [],
 });

@@ -997,7 +997,8 @@ a.trial-pill:hover { text-decoration: none; border-color: var(--neutral-border-s
 .plan-list li { display: flex; gap: 8px; align-items: flex-start; }
 .plan-list li svg { flex: none; margin-top: 2px; color: var(--success); }
 .plan-list li.off, .plan-list li.off svg { color: var(--text-subtle); }
-.plan-card .btn { margin-top: auto; }
+.plan-actions { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+.plan-actions:empty { display: none; }
 .plan-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-6); max-width: 880px; align-items: start; }
 
 .palette-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px; }

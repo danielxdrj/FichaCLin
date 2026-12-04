@@ -7,7 +7,10 @@ import { withTenant } from '../db/tenant.js';
 import { auth, authed, type BillingStatus } from '../http/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, unauthorized } from '../http/errors.js';
 import { effectivePermissions, GRANTABLE, ROLE_DEFAULTS, ROLES, type Permission, type Role } from '../domain/permissions.js';
-import { accountState, accountStateSql, entitlements, isPlan, PLAN_LABEL, PLANS, TRIAL_DAYS, type AccountStateRow } from '../domain/entitlements.js';
+import {
+  accountState, accountStateSql, ADDITIONAL_CLINIC_PRICE_CENTS, entitlements, INCLUDED_CLINICS, isPlan, PLAN_LABEL, PLANS, TRIAL_DAYS,
+  type AccountStateRow,
+} from '../domain/entitlements.js';
 import { DEFAULT_ANAMNESIS } from '../domain/anamnesis-default.js';
 import { audit } from '../services/audit.js';
 import { verifyPassword } from '../services/password.js';
@@ -28,7 +31,7 @@ import { lockedError, passwordInput, registerFailure } from './auth.js';
  *   auditoria de CADA clínica da conta: quem ganha ou perde poder sobre a clínica aparece na auditoria dela.
  */
 
-interface AccountCtx {
+export interface AccountCtx {
   id: string;
   name: string;
   ownerUserId: string;
@@ -44,6 +47,15 @@ interface AccountCtx {
   maxUsers: number | null;
   /** Conta em teste vigente ou ativa (REQ-32): suspensa não cria nem amplia acessos. */
   writable: boolean;
+  /** Ciclo mensal da assinatura ativa (null fora dela). */
+  periodStart: string | null;
+  periodEnd: string | null;
+  /** Plano menor agendado para o ciclo seguinte. */
+  pendingPlan: string | null;
+  /** Cancelamento pedido: a assinatura termina no fim do período. */
+  cancelAtPeriodEnd: boolean;
+  /** Pedido de assinatura em aberto ("Assinar agora"), à espera da ativação pela operação. */
+  request: { plan: string; at: string } | null;
 }
 
 interface AccountRow extends AccountStateRow {
@@ -54,12 +66,22 @@ interface AccountRow extends AccountStateRow {
   plan: string | null;
   feature_overrides: unknown;
   trial_days_left: number | null;
+  current_period_start: Date | null;
+  current_period_end: Date | null;
+  pending_plan: string | null;
+  cancel_at_period_end: boolean;
+  subscription_requested_at: Date | null;
+  subscription_requested_plan: string | null;
 }
+
+const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
 
 async function loadAccount(db: PoolClient, req: FastifyRequest): Promise<AccountCtx> {
   const { accountId } = z.object({ accountId: z.string().uuid() }).parse(req.params);
   const { rows } = await db.query<AccountRow>(
     `SELECT a.id, a.name, a.owner_user_id, a.billing_status, a.suspension_reason, a.trial_ends_at, a.plan, a.feature_overrides,
+            a.current_period_start, a.current_period_end, a.pending_plan, a.cancel_at_period_end,
+            a.subscription_requested_at, a.subscription_requested_plan,
             ${accountStateSql('a')},
             CASE WHEN a.billing_status = 'trial' AND a.trial_ends_at IS NOT NULL
                  THEN greatest(0, ceil(extract(epoch FROM a.trial_ends_at - now()) / 86400))::int END AS trial_days_left
@@ -83,15 +105,22 @@ async function loadAccount(db: PoolClient, req: FastifyRequest): Promise<Account
     features: ent.features,
     maxUsers: ent.limits.maxUsers,
     writable: status === 'trial' || status === 'active',
+    periodStart: r.billing_status === 'active' ? iso(r.current_period_start) : null,
+    periodEnd: r.billing_status === 'active' ? iso(r.current_period_end) : null,
+    pendingPlan: r.billing_status === 'active' ? r.pending_plan : null,
+    cancelAtPeriodEnd: r.billing_status === 'active' && r.cancel_at_period_end,
+    request: r.subscription_requested_at && r.subscription_requested_plan
+      ? { plan: r.subscription_requested_plan, at: new Date(r.subscription_requested_at).toISOString() }
+      : null,
   };
 }
 
 /** Roda `fn` em nome da pessoa (sem consultório), já com a conta carregada e a condição de Master conferida. */
-function inAccount<T>(req: FastifyRequest, fn: (db: PoolClient, account: AccountCtx) => Promise<T>): Promise<T> {
+export function inAccount<T>(req: FastifyRequest, fn: (db: PoolClient, account: AccountCtx) => Promise<T>): Promise<T> {
   return withTenant({ userId: auth(req).userId }, async (db) => fn(db, await loadAccount(db, req)));
 }
 
-function assertWritable(account: AccountCtx) {
+export function assertWritable(account: AccountCtx) {
   if (account.writable) return;
   if (account.suspensionReason === 'plan_required') {
     throw new HttpError(402, 'PLAN_REQUIRED', 'Escolha o plano da conta para começar o teste grátis.');
@@ -99,10 +128,13 @@ function assertWritable(account: AccountCtx) {
   if (account.suspensionReason === 'trial_expired') {
     throw new HttpError(402, 'TRIAL_EXPIRED', 'O período de teste terminou. Para continuar, é preciso assinar.');
   }
+  if (account.suspensionReason === 'canceled') {
+    throw new HttpError(402, 'SUBSCRIPTION_CANCELED', 'A assinatura foi cancelada. Para voltar a usar, é preciso assinar de novo.');
+  }
   throw new HttpError(402, 'CLINIC_SUSPENDED', 'Conta suspensa: somente leitura e exportação.');
 }
 
-async function clinicIds(db: PoolClient, accountId: string): Promise<string[]> {
+export async function clinicIds(db: PoolClient, accountId: string): Promise<string[]> {
   return (await db.query<{ id: string }>('SELECT id FROM clinics WHERE account_id = $1 ORDER BY created_at, id', [accountId])).rows.map((r) => r.id);
 }
 
@@ -110,12 +142,29 @@ async function clinicIds(db: PoolClient, accountId: string): Promise<string[]> {
  * Registra um evento da conta na auditoria de cada clínica dela. A lista de clínicas é lida ANTES da mudança
  * (quem acabou de deixar de ser Master já não enxerga as clínicas).
  */
-async function auditAccount(
+export async function auditAccount(
   db: PoolClient, req: FastifyRequest, clinics: string[], accountId: string, action: string, metadata: Record<string, unknown>,
 ) {
   for (const clinicId of clinics) {
     await db.query("SELECT set_config('app.clinic_id', $1, true)", [clinicId]);
     await audit(db, { clinicId, userId: auth(req).userId, action, entity: 'account', entityId: accountId, metadata, ip: req.ip });
+  }
+}
+
+/**
+ * Confirma a senha de quem está pedindo uma ação sensível da conta (transferir ou cancelar a assinatura).
+ * É a senha da própria pessoa, conferida antes de abrir a transação da conta; erro conta como tentativa falha.
+ */
+export async function confirmOwnPassword(req: FastifyRequest, password: string, deniedEvent: string): Promise<void> {
+  const me = auth(req).userId;
+  const user = (
+    await getPool().query<{ password_hash: string; locked_until: Date | null }>('SELECT password_hash, locked_until FROM users WHERE id = $1', [me])
+  ).rows[0];
+  if (user.locked_until && user.locked_until > new Date()) throw lockedError(user.locked_until);
+  if (!(await verifyPassword(user.password_hash, password))) {
+    await registerFailure(me);
+    await securityEvent(req, me, deniedEvent);
+    throw unauthorized('INVALID_CREDENTIALS', 'Senha incorreta');
   }
 }
 
@@ -153,6 +202,9 @@ export async function workspaceRoutes(app: FastifyInstance) {
           id: account.id, name: account.name, plan: account.plan, billingStatus: account.billingStatus,
           suspensionReason: account.suspensionReason, trialEndsAt: account.trialEndsAt, trialDaysLeft: account.trialDaysLeft,
           features: account.features, responsible: account.responsible, writable: account.writable,
+          periodEnd: account.periodEnd, pendingPlan: account.pendingPlan, cancelAtPeriodEnd: account.cancelAtPeriodEnd,
+          subscriptionRequested: account.request !== null,
+          includedClinics: INCLUDED_CLINICS, additionalClinicPriceCents: ADDITIONAL_CLINIC_PRICE_CENTS,
         },
         clinics,
         masters,
@@ -160,14 +212,28 @@ export async function workspaceRoutes(app: FastifyInstance) {
     }),
   );
 
-  // Nova clínica na conta. Durante o teste grátis a conta tem uma clínica; a segunda exige assinatura ativa.
+  // Nova clínica na conta. O plano inclui uma clínica; as demais são adicionais, com valor mensal próprio:
+  // exigem assinatura ativa (no teste grátis a conta tem uma clínica), só quem responde pela assinatura cria, e
+  // a pessoa confirma que viu o valor antes (`acceptExtraCost`). O proporcional do ciclo fica no histórico.
   app.post('/api/workspace/accounts/:accountId/clinics', { preHandler: authed }, async (req, reply) => {
-    const body = z.object({ name: z.string().trim().min(2, 'Informe o nome da clínica').max(120) }).parse(req.body);
+    const body = z.object({
+      name: z.string().trim().min(2, 'Informe o nome da clínica').max(120),
+      acceptExtraCost: z.boolean().optional(),
+    }).parse(req.body);
     const id = await inAccount(req, async (db, account) => {
       assertWritable(account);
       const existing = await clinicIds(db, account.id);
-      if (existing.length >= 1 && account.billingStatus !== 'active') {
+      const extra = existing.length >= INCLUDED_CLINICS;
+      if (extra && account.billingStatus !== 'active') {
         throw new HttpError(402, 'SUBSCRIPTION_REQUIRED', 'Durante o teste grátis a conta tem uma clínica. Para adicionar outra, é preciso assinar.');
+      }
+      if (extra && !account.responsible) {
+        throw forbidden('Uma clínica adicional muda o valor da assinatura: só quem responde por ela pode criar.');
+      }
+      if (extra && !body.acceptExtraCost) {
+        throw new HttpError(409, 'EXTRA_CLINIC_CONFIRMATION', 'Esta clínica é adicional ao plano e tem valor mensal próprio. Confirme para criar.', {
+          includedClinics: INCLUDED_CLINICS, additionalClinicPriceCents: ADDITIONAL_CLINIC_PRICE_CENTS,
+        });
       }
       const clinicId = randomUUID();
       await db.query("SELECT set_config('app.clinic_id', $1, true)", [clinicId]);
@@ -176,9 +242,12 @@ export async function workspaceRoutes(app: FastifyInstance) {
         'INSERT INTO anamnesis_templates (clinic_id, version, title, questions, created_by) VALUES ($1, 1, $2, $3, $4)',
         [clinicId, DEFAULT_ANAMNESIS.title, JSON.stringify(DEFAULT_ANAMNESIS.questions), auth(req).userId],
       );
+      const prorated = extra
+        ? (await db.query<{ cents: number | null }>('SELECT record_extra_clinic($1, $2, $3) AS cents', [account.id, clinicId, ADDITIONAL_CLINIC_PRICE_CENTS])).rows[0].cents
+        : null;
       await audit(db, {
         clinicId, userId: auth(req).userId, action: 'clinic.created', entity: 'clinic', entityId: clinicId,
-        metadata: { accountId: account.id }, ip: req.ip,
+        metadata: { accountId: account.id, ...(extra ? { extra: true, proratedCents: prorated } : {}) }, ip: req.ip,
       });
       return clinicId;
     });
@@ -381,16 +450,7 @@ export async function workspaceRoutes(app: FastifyInstance) {
     async (req) => {
       const body = z.object({ userId: z.string().uuid(), password: passwordInput.min(1) }).parse(req.body);
       const me = auth(req).userId;
-      const user = (
-        await getPool().query<{ password_hash: string; locked_until: Date | null }>('SELECT password_hash, locked_until FROM users WHERE id = $1', [me])
-      ).rows[0];
-      if (user.locked_until && user.locked_until > new Date()) throw lockedError(user.locked_until);
-      // A senha é conferida antes de abrir a transação da conta (é a senha da própria pessoa; erro conta como falha).
-      if (!(await verifyPassword(user.password_hash, body.password))) {
-        await registerFailure(me);
-        await securityEvent(req, me, 'account.transfer_denied');
-        throw unauthorized('INVALID_CREDENTIALS', 'Senha incorreta');
-      }
+      await confirmOwnPassword(req, body.password, 'account.transfer_denied');
       await inAccount(req, async (db, account) => {
         if (!account.responsible) throw forbidden('Só o responsável pela assinatura pode transferi-la.');
         if (body.userId === me) throw badRequest('Você já é o responsável pela assinatura.');

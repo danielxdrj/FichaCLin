@@ -38,6 +38,7 @@ export function Layout() {
   const suspended = cur.billingStatus === 'suspended';
   const trialEnded = suspended && cur.suspensionReason === 'trial_expired';
   const planRequired = suspended && cur.suspensionReason === 'plan_required';
+  const canceled = suspended && cur.suspensionReason === 'canceled';
   const trialEnding = cur.billingStatus === 'trial' && cur.trialDaysLeft !== null && cur.trialDaysLeft <= 2;
   // Na própria lista de pacientes a busca da página já faz esse papel.
   const showSearch = can('patients:read') && location.pathname !== '/pacientes';
@@ -85,7 +86,7 @@ export function Layout() {
   const trialClass = `trial-pill${trialEnded ? ' ended' : trialEnding ? ' ending' : ''}`;
   const trialContent = <><Icon name="clock" size={14} /> <span className="trial-text">{trialText}</span></>;
   const trialPill = (cur.billingStatus === 'trial' || trialEnded) && (
-    cur.master ? <NavLink to="/workspace" className={trialClass}>{trialContent}</NavLink> : <span className={trialClass}>{trialContent}</span>
+    cur.master ? <NavLink to="/workspace/plano" className={trialClass}>{trialContent}</NavLink> : <span className={trialClass}>{trialContent}</span>
   );
 
   return (
@@ -123,10 +124,19 @@ export function Layout() {
             <Icon name="lock" size={16} />
             <span><strong>O período de teste terminou.</strong> Os dados continuam disponíveis para consulta e exportação.
               {!cur.master && ' Para continuar usando, fale com quem administra a conta.'}</span>
-            {cur.master && <><span className="spacer" /><NavLink to="/workspace">Contratar</NavLink></>}
+            {cur.master && <><span className="spacer" /><NavLink to="/workspace/plano">Assinar</NavLink></>}
           </div>
         )}
-        {suspended && !trialEnded && !planRequired && (
+        {canceled && (
+          <div className="notice-bar danger" role="alert">
+            <Icon name="lock" size={16} />
+            {cur.master
+              ? <><span><strong>A assinatura foi cancelada.</strong> Os dados continuam disponíveis para consulta e exportação.</span>
+                  <span className="spacer" /><NavLink to="/workspace/plano">Assinar de novo</NavLink></>
+              : <span><strong>A assinatura desta clínica não está ativa.</strong> Fale com o responsável.</span>}
+          </div>
+        )}
+        {suspended && !trialEnded && !planRequired && !canceled && (
           <div className="notice-bar danger" role="alert">
             <Icon name="lock" size={16} />
             <span><strong>Consultório suspenso por inadimplência.</strong> Acesso somente leitura; a exportação e o suporte continuam disponíveis.</span>
@@ -137,7 +147,7 @@ export function Layout() {
             <Icon name="clock" size={16} />
             <span><strong>{cur.trialDaysLeft === 0 ? 'O teste grátis termina hoje.' : `Faltam ${cur.trialDaysLeft} ${cur.trialDaysLeft === 1 ? 'dia' : 'dias'} de teste grátis.`}</strong>{' '}
               Depois disso, os dados ficam disponíveis só para consulta e exportação.</span>
-            {cur.master && <><span className="spacer" /><NavLink to="/workspace">Ver como contratar</NavLink></>}
+            {cur.master && <><span className="spacer" /><NavLink to="/workspace/plano">Assinar</NavLink></>}
           </div>
         )}
         {!me.mfa.enabled && !suspended && (

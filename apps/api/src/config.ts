@@ -25,6 +25,13 @@ export const config = {
     name: process.env.DPO_NAME ?? 'Encarregado (a definir)',
     email: process.env.DPO_EMAIL ?? 'encarregado@fichaclin.example',
   },
+  /**
+   * E-mail da equipe do Fichaclin que recebe os pedidos de assinatura feitos no Workspace (CONTACT_EMAIL).
+   * Sem ele (ou sem provedor de e-mail), o pedido fica só registrado: `npm run account:subscription -- requests`.
+   */
+  get contactEmail(): string | null {
+    return process.env.CONTACT_EMAIL?.trim() || null;
+  },
   // Endereço público usado em links enviados por e-mail ou entregues pelo suporte (convites e redefinição de senha).
   publicUrl: (process.env.PUBLIC_URL ?? 'http://localhost:5173').replace(/\/+$/, ''),
   // REQ-27: cookies só por HTTPS em produção. COOKIE_SECURE=false apenas para a stack local em http://localhost.

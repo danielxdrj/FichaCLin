@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { post } from '../../lib/api';
 import { rememberArea } from '../../lib/area';
-import { formatDateTime, PLAN_LABEL, roleLabel } from '../../lib/format';
+import { formatDate, formatDateTime, PLAN_LABEL, roleLabel } from '../../lib/format';
+import { formatPrice } from '../../lib/plans';
 import { useSession } from '../../lib/session';
 import { useWorkspace } from '../../components/WorkspaceLayout';
 import { Button, Card, ErrorAlert, Field, Input, Modal, PageHead, Status, useToast } from '../../components/ui';
@@ -26,12 +27,16 @@ export function WorkspaceOverviewPage() {
     trial: ['info', 'Teste grátis'],
     active: ['ok', 'Ativa'],
     suspended: planRequired ? ['warn', 'Aguardando a escolha do plano']
-      : trialExpired ? ['bad', 'Teste encerrado (somente leitura)'] : ['bad', 'Suspensa por inadimplência (somente leitura)'],
+      : trialExpired ? ['bad', 'Teste encerrado (somente leitura)']
+      : account.suspensionReason === 'canceled' ? ['bad', 'Cancelada (somente leitura)']
+      : ['bad', 'Suspensa por inadimplência (somente leitura)'],
   };
   const [tone, text] = status[account.billingStatus];
   const responsible = masters.find((m) => m.responsible);
-  // Durante o teste a conta tem uma clínica; as demais vêm com a assinatura ativa (a API aplica a regra).
-  const canAddClinic = account.writable && (clinics.length === 0 || account.billingStatus === 'active');
+  // O plano inclui uma clínica. As demais são adicionais (têm valor mensal próprio): exigem assinatura ativa e só
+  // quem responde por ela cria (a API aplica a regra).
+  const extraClinic = clinics.length >= account.includedClinics;
+  const canAddClinic = account.writable && (!extraClinic || (account.billingStatus === 'active' && account.responsible));
 
   async function openClinic(clinicId: string) {
     setOpening(clinicId);
@@ -78,7 +83,11 @@ export function WorkspaceOverviewPage() {
             </table>
           </div>
           {account.writable && !canAddClinic && (
-            <p className="subtle panel-pad">Durante o teste grátis a conta tem uma clínica. Outras clínicas ficam disponíveis com a assinatura ativa.</p>
+            <p className="subtle panel-pad">
+              {account.billingStatus === 'active'
+                ? 'Uma clínica adicional muda o valor da assinatura: só quem responde por ela pode criar.'
+                : 'Durante o teste grátis a conta tem uma clínica. Outras clínicas ficam disponíveis com a assinatura ativa.'}
+            </p>
           )}
         </Card>
 
@@ -91,9 +100,12 @@ export function WorkspaceOverviewPage() {
                 <><dt>Teste grátis</dt><dd>{account.trialDaysLeft === 0 ? 'Termina hoje' : `Faltam ${account.trialDaysLeft} ${account.trialDaysLeft === 1 ? 'dia' : 'dias'}`}, até {formatDateTime(account.trialEndsAt)}</dd></>
               )}
               {trialExpired && account.trialEndsAt && (<><dt>Teste encerrado em</dt><dd>{formatDateTime(account.trialEndsAt)}</dd></>)}
+              {account.periodEnd && (<><dt>{account.cancelAtPeriodEnd ? 'Termina em' : 'Próxima renovação'}</dt><dd>{formatDate(account.periodEnd)}</dd></>)}
+              {account.pendingPlan && (<><dt>Troca agendada</dt><dd>Plano {PLAN_LABEL[account.pendingPlan] ?? account.pendingPlan} a partir de {formatDate(account.periodEnd)}</dd></>)}
+              {account.subscriptionRequested && (<><dt>Pedido de assinatura</dt><dd>Enviado; aguardando a ativação</dd></>)}
               <dt>Responsável</dt><dd>{responsible ? `${responsible.name}${account.responsible ? ' (você)' : ''}` : '—'}</dd>
             </dl>
-            <p className="subtle" style={{ marginTop: 12 }}>O plano e o teste grátis são da conta e valem para todas as clínicas dela.</p>
+            <p className="subtle" style={{ marginTop: 12 }}>O plano e a assinatura são da conta e valem para todas as clínicas dela.</p>
             {planRequired && (
               <p className="muted" style={{ marginTop: 8 }}>
                 {account.responsible ? 'Escolha o plano para começar o teste grátis.' : 'Quem responde pela assinatura escolhe o plano.'}{' '}
@@ -108,12 +120,9 @@ export function WorkspaceOverviewPage() {
             <div className="row wrap" style={{ marginTop: 12 }}>
               {planRequired
                 ? account.responsible && <Link className="btn btn-sm btn-primary" to="/workspace/plano">Escolher o plano</Link>
-                : clinics[0] && (
-                  <Link className={`btn btn-sm${account.billingStatus === 'active' ? '' : ' btn-primary'}`} to={`/workspace/clinicas/${clinics[0].id}/suporte?novo=contratar`}>
-                    {account.billingStatus === 'active' ? 'Falar com o suporte' : 'Contratar pelo suporte'}
-                  </Link>
-                )}
-              {!planRequired && <Link className="btn btn-sm" to="/workspace/plano">Ver os planos</Link>}
+                : account.billingStatus !== 'active' && account.responsible && !account.subscriptionRequested
+                  ? <Link className="btn btn-sm btn-primary" to="/workspace/plano">Assinar agora</Link>
+                  : <Link className="btn btn-sm" to="/workspace/plano">Plano e assinatura</Link>}
               {clinics[0] && <Link className="btn btn-sm btn-ghost" to={`/workspace/clinicas/${clinics[0].id}/exportar`}>Exportar os dados</Link>}
             </div>
           </Card>
@@ -130,16 +139,24 @@ export function WorkspaceOverviewPage() {
         </div>
       </div>
       {adding && (
-        <NewClinicModal accountId={accountId} onClose={() => setAdding(false)}
+        <NewClinicModal accountId={accountId} extra={extraClinic} unitPriceCents={account.additionalClinicPriceCents}
+          onClose={() => setAdding(false)}
           onCreated={async (name) => { setAdding(false); await reload(); toast.show(`Clínica ${name} criada`); }} />
       )}
     </>
   );
 }
 
-/** Nova clínica na conta. Nasce vazia: o Master convida a equipe e, se for atender nela, define a própria função. */
-function NewClinicModal({ accountId, onClose, onCreated }: { accountId: string; onClose: () => void; onCreated: (name: string) => void }) {
+/**
+ * Nova clínica na conta. Nasce vazia: o Master convida a equipe e, se for atender nela, define a própria função.
+ * Clínica além das incluídas no plano (`extra`) tem valor mensal próprio: a tela mostra o valor e pede a
+ * confirmação antes de criar.
+ */
+function NewClinicModal({ accountId, extra, unitPriceCents, onClose, onCreated }: {
+  accountId: string; extra: boolean; unitPriceCents: number | null; onClose: () => void; onCreated: (name: string) => void;
+}) {
   const [name, setName] = useState('');
+  const [accept, setAccept] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
@@ -148,7 +165,7 @@ function NewClinicModal({ accountId, onClose, onCreated }: { accountId: string; 
     setError(null);
     setBusy(true);
     try {
-      await post(`/workspace/accounts/${accountId}/clinics`, { name });
+      await post(`/workspace/accounts/${accountId}/clinics`, { name, ...(extra ? { acceptExtraCost: accept } : {}) });
       onCreated(name.trim());
     } catch (err) {
       setError(err);
@@ -166,6 +183,23 @@ function NewClinicModal({ accountId, onClose, onCreated }: { accountId: string; 
           Os dados de cada clínica ficam isolados: pacientes e prontuários de uma não aparecem na outra. Depois de criar,
           libere o acesso das pessoas em Usuários e acessos.
         </p>
+        {extra && (
+          <>
+            <div className="alert info" role="note">
+              <span>
+                <strong>Esta é uma clínica adicional.</strong> O plano inclui uma clínica; cada adicional tem valor mensal próprio:{' '}
+                {unitPriceCents === null
+                  ? 'o valor é sob consulta, e a equipe do Fichaclin informa antes de qualquer cobrança.'
+                  : `${formatPrice(unitPriceCents)} por mês.`}{' '}
+                No meio do ciclo, entra só o proporcional aos dias que faltam.
+              </span>
+            </div>
+            <label className="check">
+              <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} required />
+              <span>Entendi que esta clínica aumenta o valor mensal da assinatura.</span>
+            </label>
+          </>
+        )}
         <ErrorAlert error={error} />
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button type="button" className="btn" onClick={onClose}>Cancelar</button>

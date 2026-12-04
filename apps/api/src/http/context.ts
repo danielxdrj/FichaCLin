@@ -209,7 +209,11 @@ export const requireWritable: Guard = async (req) => {
   }
   if (req.auth?.suspensionReason === 'trial_expired') {
     throw new HttpError(402, 'TRIAL_EXPIRED',
-      'O período de teste terminou. Os dados continuam disponíveis para consulta e exportação; fale com o suporte para contratar.');
+      'O período de teste terminou. Os dados continuam disponíveis para consulta e exportação; para continuar, quem responde pela conta assina no Workspace.');
+  }
+  if (req.auth?.suspensionReason === 'canceled') {
+    throw new HttpError(402, 'SUBSCRIPTION_CANCELED',
+      'A assinatura foi cancelada. Os dados continuam disponíveis para consulta e exportação; para voltar a usar, quem responde pela conta assina de novo no Workspace.');
   }
   throw new HttpError(402, 'CLINIC_SUSPENDED', 'Consultório suspenso por inadimplência: somente leitura e exportação');
 };

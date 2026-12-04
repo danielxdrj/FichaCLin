@@ -15,6 +15,7 @@
     "user:create": "tsx src/cli/create-user.ts",
     "user:reset-link": "tsx src/cli/reset-link.ts",
     "account:transfer": "tsx src/cli/account-transfer.ts",
+    "account:subscription": "tsx src/cli/account-subscription.ts",
     "db:seed:demo": "tsx src/db/demo.ts",
     "dev:demo": "tsx watch --env-file=../../.env.demo src/index.ts",
     "demo:setup": "tsx --env-file=../../.env.demo src/db/migrate.ts && tsx --env-file=../../.env.demo src/db/seed.ts && tsx --env-file=../../.env.demo src/db/demo.ts"
