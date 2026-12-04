@@ -28,12 +28,12 @@ afterAll(async () => {
 
 describe('Recursos contratados (entitlements)', () => {
   it('plano conhecido recebe os extras; situação indeterminada desliga extras', () => {
-    expect(entitlements({ status: 'trial', plan: 'essencial', overrides: {} }).features).toEqual(['branding']);
-    expect(entitlements({ status: 'active', plan: 'essencial', overrides: { branding: false } }).features).toEqual([]);
-    expect(entitlements({ status: null, plan: 'essencial', overrides: {} }).features).toEqual([]);
+    expect(entitlements({ status: 'trial', plan: 'simples', overrides: {} }).features).toEqual(['branding']);
+    expect(entitlements({ status: 'active', plan: 'simples', overrides: { branding: false } }).features).toEqual([]);
+    expect(entitlements({ status: null, plan: 'simples', overrides: {} }).features).toEqual([]);
     expect(entitlements({ status: 'active', plan: 'plano-desconhecido', overrides: {} }).features).toEqual([]);
-    expect(entitlements({ status: 'active', plan: 'essencial', overrides: { maxUsers: 3 } }).limits.maxUsers).toBe(3);
-    expect(entitlements({ status: 'active', plan: 'essencial', overrides: { maxUsers: -1 } }).limits.maxUsers).toBeNull();
+    expect(entitlements({ status: 'active', plan: 'simples', overrides: { maxUsers: 3 } }).limits.maxUsers).toBe(3);
+    expect(entitlements({ status: 'active', plan: 'simples', overrides: { maxUsers: -1 } }).limits.maxUsers).toBeNull();
   });
 });
 
@@ -46,7 +46,7 @@ describe('Fim do período de teste (REQ-32)', () => {
     expect(me).toMatchObject({ billingStatus: 'trial', trialDaysLeft: 7 });
 
     // O prazo acabou (a rotina ainda não rodou): a API já trata como vencido.
-    await owner.query("UPDATE clinics SET trial_ends_at = now() - interval '1 minute' WHERE id = $1", [clinicId]);
+    await owner.query("UPDATE accounts SET trial_ends_at = now() - interval '1 minute' WHERE id = (SELECT account_id FROM clinics WHERE id = $1)", [clinicId]);
     const after = (await session.call('GET', '/api/auth/me')).body.current;
     expect(after).toMatchObject({ billingStatus: 'suspended', suspensionReason: 'trial_expired' });
     const write = await session.call('POST', '/api/patients', { fullName: 'Outro Paciente', birthDate: '1990-01-01', phone: '(11) 90000-4444' });
@@ -59,7 +59,7 @@ describe('Fim do período de teste (REQ-32)', () => {
     // A rotina grava a mudança uma única vez, mesmo rodando em paralelo (várias réplicas).
     await Promise.all([runTrialExpiration(), runTrialExpiration(), runTrialExpiration()]);
     await runTrialExpiration();
-    const c = (await owner.query('SELECT billing_status, suspension_reason FROM clinics WHERE id = $1', [clinicId])).rows[0];
+    const c = (await owner.query('SELECT billing_status, suspension_reason FROM accounts WHERE id = (SELECT account_id FROM clinics WHERE id = $1)', [clinicId])).rows[0];
     expect(c).toEqual({ billing_status: 'suspended', suspension_reason: 'trial_expired' });
     const audits = (await owner.query("SELECT count(*)::int AS n FROM audit_log WHERE clinic_id = $1 AND action = 'clinic.trial_expired'", [clinicId])).rows[0].n;
     expect(audits).toBe(1);
@@ -68,10 +68,10 @@ describe('Fim do período de teste (REQ-32)', () => {
     expect((await owner.query('SELECT count(*)::int AS n FROM patients WHERE clinic_id = $1', [clinicId])).rows[0].n).toBe(1);
   });
 
-  it('a rotina não toca em teste vigente nem em consultório ativo', async () => {
+  it('a rotina não toca em conta com teste vigente', async () => {
     const { clinicId } = await h.signup('teste.vigente@dev.fichaclin.test', 'Consultório Vigente');
     await runTrialExpiration();
-    expect((await owner.query('SELECT billing_status FROM clinics WHERE id = $1', [clinicId])).rows[0].billing_status).toBe('trial');
+    expect((await owner.query('SELECT billing_status FROM accounts WHERE id = (SELECT account_id FROM clinics WHERE id = $1)', [clinicId])).rows[0].billing_status).toBe('trial');
   });
 });
 
@@ -109,13 +109,13 @@ describe('Personalização do consultório', () => {
     expect((await dono.call('PUT', '/api/clinic/appearance', { accentColor: 'oceano' })).status).toBe(200);
     expect((await dono.call('GET', '/api/auth/me')).body.current.accentColor).toBe('oceano');
     expect((await dono.call('PUT', '/api/clinic/appearance', { accentColor: '#ff0000' })).status).toBe(400);
-    await owner.query(`UPDATE clinics SET feature_overrides = '{"branding": false}' WHERE id = $1`, [clinicId]);
+    await owner.query(`UPDATE accounts SET feature_overrides = '{"branding": false}' WHERE id = (SELECT account_id FROM clinics WHERE id = $1)`, [clinicId]);
     const blocked = await dono.call('PUT', '/api/clinic/logo', { dataUrl: `data:image/png;base64,${PNG_1PX}` });
     expect(blocked.status).toBe(403);
     expect(blocked.body.code).toBe('PLAN_FEATURE');
     // Exportação e segurança nunca dependem do plano.
     expect((await dono.call('GET', '/api/patients/export-all')).status).toBe(200);
-    await owner.query(`UPDATE clinics SET feature_overrides = '{}' WHERE id = $1`, [clinicId]);
+    await owner.query(`UPDATE accounts SET feature_overrides = '{}' WHERE id = (SELECT account_id FROM clinics WHERE id = $1)`, [clinicId]);
   });
 
   it('recepção não altera a identidade visual', async () => {

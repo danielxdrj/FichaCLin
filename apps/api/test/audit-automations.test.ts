@@ -84,9 +84,12 @@ describe('Auditoria detalhada', () => {
 
 describe('Planos e automações', () => {
   it('Master inclui automações; Tradicional (e o antigo "essencial") não', () => {
-    expect(entitlements({ status: 'active', plan: 'master', overrides: {} }).features).toEqual(['branding', 'automations', 'ai_radiografia']);
-    expect(entitlements({ status: 'active', plan: 'tradicional', overrides: {} }).features).toEqual(['branding']);
-    expect(entitlements({ status: 'trial', plan: 'essencial', overrides: {} }).features).toEqual(['branding']);
+    expect(entitlements({ status: 'active', plan: 'max', overrides: {} }).features).toEqual(['branding', 'automations', 'ai_radiografia']);
+    expect(entitlements({ status: 'active', plan: 'simples', overrides: {} }).features).toEqual(['branding']);
+    expect(entitlements({ status: 'trial', plan: 'simples', overrides: {} }).features).toEqual(['branding']);
+    // Nomes antigos deixaram de existir (a migração converte); plano ainda não escolhido não libera extras.
+    expect(entitlements({ status: 'active', plan: 'master', overrides: {} }).features).toEqual([]);
+    expect(entitlements({ status: 'trial', plan: null, overrides: {} }).features).toEqual([]);
   });
 
   it('fora do Master a tela informa e o backend bloqueia; no Master liga, audita e mostra o histórico', async () => {
@@ -96,7 +99,7 @@ describe('Planos e automações', () => {
     expect(blocked.status).toBe(403);
     expect(blocked.body.code).toBe('PLAN_FEATURE');
 
-    await owner.query("UPDATE clinics SET plan = 'master' WHERE id = $1", [clinicId]);
+    await owner.query("UPDATE accounts SET plan = 'max' WHERE id = (SELECT account_id FROM clinics WHERE id = $1)", [clinicId]);
     expect((await dono.call('PUT', '/api/automations/lembrete_consulta/email', { enabled: true })).status).toBe(200);
     expect((await dono.call('PUT', '/api/automations/lembrete_consulta/sms', { enabled: true })).status).toBe(400);
     expect(await lastAudit('automation.toggle')).toEqual({ automation: 'lembrete_consulta', channel: 'email', enabled: true });

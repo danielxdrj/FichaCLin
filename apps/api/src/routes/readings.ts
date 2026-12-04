@@ -8,7 +8,7 @@ import { READING_PROMPT_VERSION, readRadiograph } from '../services/radiograph-r
 import { loadPatient } from './patients.js';
 
 /**
- * Leitura de radiografia por IA (recurso do plano Master, desligado no servidor por padrão). A leitura é uma
+ * Leitura de radiografia por IA (recurso do plano Max, desligado no servidor por padrão). A leitura é uma
  * sugestão guardada para rastreio; o dentista revisa no Modelo 3D e, se aplicar, assina uma nova versão do
  * odontograma pela rota normal do prontuário. Auditoria: leitura, abertura das leituras e revisão — sem o conteúdo.
  */

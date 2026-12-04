@@ -199,7 +199,8 @@ export async function authRoutes(app: FastifyInstance) {
     },
   );
 
-  // Cadastro do cliente: cria a conta do dono e o consultório com 7 dias grátis, tudo numa transação.
+  // Cadastro do cliente (contratação): cria a pessoa, a CONTA dela com 7 dias grátis e o primeiro consultório,
+  // tudo numa transação. Quem contrata é o Master responsável pela assinatura (o banco cria esse vínculo).
   app.post('/api/auth/signup', { preHandler: rateLimit(RULES.signupIp, (r) => r.ip) }, async (req, reply) => {
     const body = z
       .object({
@@ -226,12 +227,21 @@ export async function authRoutes(app: FastifyInstance) {
           [body.email, body.name, body.cro || null, passwordHash],
         )
       ).rows[0].id;
+      // A partir daqui a transação age em nome da pessoa recém-criada: as políticas de `accounts` e `clinics`
+      // conferem que ela só cria a própria conta e só põe clínica numa conta de que é Master.
+      await db.query("SELECT set_config('app.user_id', $1, true)", [uid]);
       // REQ-03: o aceite marcado no cadastro é registrado com versão, data, IP e navegador.
       await acceptCurrentLegal(db, uid, req);
+      const accountId = (
+        await db.query<{ id: string }>(
+          `INSERT INTO accounts (name, owner_user_id, plan, trial_ends_at)
+           VALUES ($1, $2, 'simples', now() + make_interval(days => $3)) RETURNING id`,
+          [body.clinicName, uid, TRIAL_DAYS],
+        )
+      ).rows[0].id;
       await db.query(
-        `INSERT INTO clinics (id, name, billing_status, trial_ends_at, tech_lead_name, tech_lead_cro)
-         VALUES ($1, $2, 'trial', now() + make_interval(days => $3), $4, $5)`,
-        [clinicId, body.clinicName, TRIAL_DAYS, body.name, body.cro || null],
+        'INSERT INTO clinics (id, account_id, name, tech_lead_name, tech_lead_cro) VALUES ($1, $2, $3, $4, $5)',
+        [clinicId, accountId, body.clinicName, body.name, body.cro || null],
       );
       await db.query("INSERT INTO memberships (clinic_id, user_id, role) VALUES ($1, $2, 'owner')", [clinicId, uid]);
       await db.query(
@@ -267,8 +277,8 @@ export async function authRoutes(app: FastifyInstance) {
       ? await withTenant({ userId: a.userId, clinicId: a.clinicId }, async (db) => {
           const clinics = (
             await db.query(
-              `SELECT c.id, c.name, c.billing_status AS "billingStatus", m.role, c.address->>'city' AS city
-                 FROM memberships m JOIN clinics c ON c.id = m.clinic_id
+              `SELECT c.id, c.name, a.billing_status AS "billingStatus", m.role, c.address->>'city' AS city
+                 FROM memberships m JOIN clinics c ON c.id = m.clinic_id JOIN accounts a ON a.id = c.account_id
                 WHERE m.user_id = $1 AND m.active ORDER BY c.name`,
               [a.userId],
             )

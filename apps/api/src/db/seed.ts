@@ -95,20 +95,36 @@ export async function seed(ownerUrl = ownerConfig.databaseUrl): Promise<'seeded'
       users[u.key] = rows[0].id;
     }
 
+    // Duas contas contratadas pela Helena (ela é a Master responsável das duas): uma em teste e outra suspensa,
+    // para demonstrar o modo somente leitura. O plano e a situação são da conta, não da clínica.
+    const accountA = (
+      await db.query(
+        `INSERT INTO accounts (name, owner_user_id, billing_status, plan, trial_ends_at)
+         VALUES ('Clínica Sorriso Prado', $1, 'trial', 'simples', now() + interval '18 days') RETURNING id`,
+        [users.helena],
+      )
+    ).rows[0].id;
+    const accountB = (
+      await db.query(
+        `INSERT INTO accounts (name, owner_user_id, billing_status, plan, suspension_reason, suspended_at)
+         VALUES ('Odonto Centro Vila Nova', $1, 'suspended', 'simples', 'nonpayment', now()) RETURNING id`,
+        [users.helena],
+      )
+    ).rows[0].id;
     const clinicA = (
       await db.query(
-        `INSERT INTO clinics (name, legal_name, cnpj, tech_lead_name, tech_lead_cro, phone, email, address, billing_status, plan, trial_ends_at)
-         VALUES ('Clínica Sorriso Prado', 'Sorriso Prado Odontologia Ltda. (fictícia)', '00.000.000/0001-00', 'Dra. Helena Prado', 'CRO-SP 00001',
-                 '(11) 3000-0000', 'contato@sorrisoprado.test', $1, 'trial', 'essencial', now() + interval '18 days') RETURNING id`,
-        [{ cep: '00000-000', street: 'Rua das Acácias', number: '120', district: 'Jardim Exemplo', city: 'São Paulo', state: 'SP' }],
+        `INSERT INTO clinics (account_id, name, legal_name, cnpj, tech_lead_name, tech_lead_cro, phone, email, address)
+         VALUES ($2, 'Clínica Sorriso Prado', 'Sorriso Prado Odontologia Ltda. (fictícia)', '00.000.000/0001-00', 'Dra. Helena Prado', 'CRO-SP 00001',
+                 '(11) 3000-0000', 'contato@sorrisoprado.test', $1) RETURNING id`,
+        [{ cep: '00000-000', street: 'Rua das Acácias', number: '120', district: 'Jardim Exemplo', city: 'São Paulo', state: 'SP' }, accountA],
       )
     ).rows[0].id;
     const clinicB = (
       await db.query(
-        `INSERT INTO clinics (name, legal_name, cnpj, tech_lead_name, tech_lead_cro, address, billing_status, plan)
-         VALUES ('Odonto Centro Vila Nova', 'Odonto Centro Ltda. (fictícia)', '00.000.000/0002-00', 'Dra. Helena Prado', 'CRO-SP 00001',
-                 $1, 'suspended', 'essencial') RETURNING id`,
-        [{ city: 'Campinas', state: 'SP' }],
+        `INSERT INTO clinics (account_id, name, legal_name, cnpj, tech_lead_name, tech_lead_cro, address)
+         VALUES ($2, 'Odonto Centro Vila Nova', 'Odonto Centro Ltda. (fictícia)', '00.000.000/0002-00', 'Dra. Helena Prado', 'CRO-SP 00001',
+                 $1) RETURNING id`,
+        [{ city: 'Campinas', state: 'SP' }, accountB],
       )
     ).rows[0].id;
 

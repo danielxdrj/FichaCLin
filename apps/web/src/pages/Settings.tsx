@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, NavLink, useParams } from 'react-router-dom';
 import { api, del, post, put } from '../lib/api';
-import { formatDate, formatDateTime, initials, SECURITY_EVENT_LABEL } from '../lib/format';
+import { formatDate, formatDateTime, initials, PLAN_LABEL, SECURITY_EVENT_LABEL } from '../lib/format';
 import { maskPhone } from '../lib/mask';
 import { useSession } from '../lib/session';
 import { DEFAULT_APPEARANCE, sameAppearance, useAppearance, type Appearance } from '../lib/appearance';
@@ -670,7 +670,7 @@ const RUN_TONE = { enviado: 'ok', falhou: 'bad', ignorado: 'off' } as const;
 const RUN_LABEL = { enviado: 'Enviado', falhou: 'Falhou', ignorado: 'Não enviado' } as const;
 
 /**
- * Automações (plano Master): lembrete de consulta por e-mail e por WhatsApp, ligado ou desligado de forma geral.
+ * Automações (plano Max): lembrete de consulta por e-mail e por WhatsApp, ligado ou desligado de forma geral.
  * Só recebe quem autorizou "lembretes e novidades" na ficha. Cada canal mostra o histórico de envios, que leva
  * à consulta na agenda. Sem provedor de envio configurado, nada é enviado (e a tela diz isso).
  */
@@ -711,7 +711,7 @@ function AutomationsTab() {
     return (
       <Section title="Automações" description="Lembretes automáticos de consulta por e-mail e WhatsApp.">
         <div className="alert info" role="note">
-          <span>As automações fazem parte do plano <strong>Master</strong>. Para contratar, <Link to="/suporte?novo=contratar">fale com o suporte</Link>.</span>
+          <span>As automações fazem parte do plano <strong>Max</strong>. Para contratar, <Link to="/suporte?novo=contratar">fale com o suporte</Link>.</span>
         </div>
       </Section>
     );
@@ -793,7 +793,7 @@ function PlanTab() {
         <div className="panel panel-pad">
           <dl className="kv">
             <dt>Situação</dt><dd><Status tone={tone}>{text}</Status></dd>
-            <dt>Plano</dt><dd style={{ textTransform: 'capitalize' }}>{cur.plan ?? '—'}</dd>
+            <dt>Plano</dt><dd>{cur.plan ? PLAN_LABEL[cur.plan] ?? cur.plan : '—'}</dd>
             {cur.billingStatus === 'trial' && cur.trialEndsAt && (
               <><dt>Teste grátis</dt><dd>{cur.trialDaysLeft === 0 ? 'Termina hoje' : `Faltam ${cur.trialDaysLeft} ${cur.trialDaysLeft === 1 ? 'dia' : 'dias'}`}, até {formatDateTime(cur.trialEndsAt)}</dd></>
             )}

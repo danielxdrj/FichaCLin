@@ -91,7 +91,7 @@ function ReadingImage({ patientId, attachmentId, box }: { patientId: string; att
  * odontograma assinado em cada dente — cárie e restauração só nas faces marcadas, dentes inclusos e inclinados na
  * posição registrada. Camadas gengiva → osso → raízes, dente isolado (inteiro ou cortado ao meio) e tela cheia.
  * No dente isolado dá para editar situação, faces, profundidade da cárie e posição. "Atualizar modelo" lê a
- * radiografia mais recente com IA (plano Master, servidor com a leitura ligada): as sugestões aparecem para revisão
+ * radiografia mais recente com IA (plano Max, servidor com a leitura ligada): as sugestões aparecem para revisão
  * e só entram no prontuário quando o dentista aplica e assina uma nova versão do odontograma.
  */
 export function Model3DTab({ patient, readOnly }: { patient: Patient; readOnly: boolean }) {

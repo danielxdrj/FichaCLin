@@ -44,7 +44,7 @@ export async function clinicRoutes(app: FastifyInstance) {
     return tenant(req, async (db) => {
       const { rows } = await db.query(
         `SELECT c.id, c.name, c.legal_name AS "legalName", c.cnpj, c.tech_lead_name AS "techLeadName",
-                c.tech_lead_cro AS "techLeadCro", c.phone, c.email, c.address, c.plan, c.trial_ends_at AS "trialEndsAt",
+                c.tech_lead_cro AS "techLeadCro", c.phone, c.email, c.address,
                 c.reminder_legal_basis AS "reminderLegalBasis", c.require_mfa AS "requireMfa",
                 c.accent_color AS "accentColor", (b.clinic_id IS NOT NULL) AS "hasLogo"
            FROM clinics c LEFT JOIN clinic_branding b ON b.clinic_id = c.id
@@ -62,7 +62,10 @@ export async function clinicRoutes(app: FastifyInstance) {
       );
       return {
         ...rows[0],
-        // Situação efetiva (teste vencido aparece como suspenso antes mesmo da rotina gravar).
+        // Plano, teste e situação são da conta. Situação efetiva: teste vencido aparece como suspenso antes
+        // mesmo da rotina gravar.
+        plan: a.plan,
+        trialEndsAt: a.trialEndsAt,
         billingStatus: a.billingStatus,
         suspensionReason: a.suspensionReason,
         trialDaysLeft: a.trialDaysLeft,

@@ -41,7 +41,7 @@ describe('Aparência pessoal', () => {
     // A colega do mesmo consultório continua sem escolha própria (vê o padrão).
     expect((await colega.session.call('GET', '/api/auth/me')).body.user.appearance).toBeNull();
     // Nada muda na identidade do consultório nem nos recursos do plano.
-    const clinic = (await owner.query('SELECT accent_color, feature_overrides FROM clinics WHERE id = $1', [clinicId])).rows[0];
+    const clinic = (await owner.query('SELECT c.accent_color, a.feature_overrides FROM clinics c JOIN accounts a ON a.id = c.account_id WHERE c.id = $1', [clinicId])).rows[0];
     expect(clinic.accent_color).toBeNull();
     expect(clinic.feature_overrides).toEqual({});
     expect((await dono.call('GET', '/api/auth/me')).body.current.accentColor).toBeNull();
@@ -100,7 +100,7 @@ describe('Identidade do consultório', () => {
     expect(recordToHtml(record.body)).toContain('--brand: #6b2d5e');
 
     // Sem o recurso de identidade visual, a cor deixa de aparecer (como o logotipo).
-    await owner.query(`UPDATE clinics SET feature_overrides = '{"branding": false}' WHERE id = $1`, [clinicId]);
+    await owner.query(`UPDATE accounts SET feature_overrides = '{"branding": false}' WHERE id = (SELECT account_id FROM clinics WHERE id = $1)`, [clinicId]);
     expect((await dono.call('GET', '/api/auth/me')).body.current.accentColor).toBeNull();
     const plain = await dono.call('GET', `/api/patients/${patient.body.id}/export`);
     expect(plain.body.clinic.brandColor).toBeNull();
