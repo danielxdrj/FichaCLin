@@ -990,6 +990,19 @@ a.trial-pill:hover { text-decoration: none; border-color: var(--neutral-border-s
 .plan-card { display: flex; flex-direction: column; gap: 14px; padding: var(--sp-6); border: 1px solid var(--neutral-border);
   border-radius: var(--radius-lg); background: var(--neutral-surface); }
 .plan-card.featured { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }
+/* O cartão inteiro abre o detalhe de cada item; o botão "Ver…" faz o mesmo pelo teclado. */
+.plan-card { cursor: pointer; transition: border-color 0.15s; }
+.plan-card:hover { border-color: var(--color-primary); }
+.plan-detail { list-style: disc; margin: 4px 0 2px; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; color: var(--text-muted); font-size: var(--fs-xs); }
+.plan-list .plan-detail li { display: list-item; }
+.plan-more { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 0; border: 0; background: none; cursor: pointer;
+  color: var(--text-default); font: inherit; font-size: var(--fs-sm); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.plan-more svg { transition: transform 0.15s; }
+.plan-card.open .plan-more svg { transform: rotate(180deg); }
+.plan-why { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; color: var(--text-default); }
+.plan-why legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
+.plan-why > label { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); cursor: pointer; }
+.plan-why .field { margin-top: 6px; }
 .plan-card header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
 .plan-price strong { font-family: var(--font-display); font-size: 28px; font-weight: 700; letter-spacing: -0.02em; color: var(--text-default); }
 .plan-price span { color: var(--text-muted); font-size: var(--fs-sm); }

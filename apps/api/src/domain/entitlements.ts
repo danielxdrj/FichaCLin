@@ -62,16 +62,81 @@ export const ADDITIONAL_CLINIC_PRICE_CENTS = null as number | null;
 /** Teste grátis: dias corridos a partir da escolha do plano, sem cartão, uma vez por conta. */
 export const TRIAL_DAYS = 7;
 
-/** O que todo plano tem. Nunca depende de contratação (ver o comentário no topo). */
-export const ESSENTIALS = [
-  'Prontuário, odontograma e anamnese',
-  'Agenda',
-  'Radiografias',
-  'Consentimentos',
-  'Exportação de todos os dados',
-  'Auditoria e segurança',
-  'Suporte',
-] as const;
+/**
+ * O que todo plano tem. Nunca depende de contratação (ver o comentário no topo). `details` é o que o cartão do
+ * plano mostra ao ser aberto, no sistema e no site: só o que já funciona hoje.
+ */
+export const ESSENTIALS: readonly { label: string; details: readonly string[] }[] = [
+  {
+    label: 'Prontuário, odontograma e anamnese',
+    details: [
+      'Ficha de cada paciente, com cadastro e histórico dos atendimentos',
+      'Odontograma com cárie, restauração, canal, coroa e dente ausente',
+      'Evolução assinada, com autor, data e hora; correção entra como adendo',
+      'Anamnese com alertas clínicos em destaque e modelo de perguntas editável',
+    ],
+  },
+  {
+    label: 'Agenda',
+    details: [
+      'Consultas, retornos e compromissos, por dia ou por semana',
+      'Em lista ou em calendário, de todos ou de um profissional',
+      'Confirmação de presença e marcação de quem foi atendido ou faltou',
+    ],
+  },
+  { label: 'Radiografias', details: ['Anexadas ao prontuário, ao lado do odontograma'] },
+  { label: 'Consentimentos', details: ['O que o paciente autoriza, com a data e quem coletou'] },
+  {
+    label: 'Exportação de todos os dados',
+    details: ['O prontuário de um paciente ou todos os dados da clínica', 'Disponível até com a assinatura encerrada'],
+  },
+  {
+    label: 'Auditoria e segurança',
+    details: [
+      'Registro de quem abriu, criou, alterou ou exportou cada prontuário',
+      'Verificação em duas etapas e bloqueio após tentativas inválidas de acesso',
+      'Dados de cada clínica isolados',
+    ],
+  },
+  {
+    label: 'Equipe e acessos',
+    details: ['Novas pessoas entram por convite e criam a própria senha', 'Função e áreas liberadas para cada pessoa, em cada clínica'],
+  },
+  { label: 'Suporte', details: ['Chamados abertos e acompanhados de dentro do sistema'] },
+];
+
+/** O que o cartão do plano mostra, ao ser aberto, sobre cada recurso extra. */
+export const FEATURE_DETAILS: Record<ExtraFeature, readonly string[]> = {
+  branding: ['O logotipo e a cor da clínica aparecem no sistema para toda a equipe'],
+  automations: [
+    'Lembrete antes de cada consulta ou retorno',
+    'Só para pacientes que autorizaram receber lembretes',
+    'Histórico de envios de cada canal',
+  ],
+  ai_radiografia: [
+    'Sugestões a partir da radiografia, para o dentista revisar',
+    'Nada entra no odontograma sem a revisão e a assinatura do dentista',
+  ],
+  model3d: [
+    'Arcada superior, inferior ou as duas; com gengiva, osso ou raízes',
+    'Clique no dente para ver o que está registrado no odontograma',
+    'É um modelo ilustrativo gerado pelo sistema, não um exame do paciente',
+  ],
+};
+
+/**
+ * Motivos que a tela oferece a quem migra para o plano menor ("O que te fez mudar de ideia?"). A resposta é
+ * opcional e fica no histórico da assinatura (migração 020, que confere a mesma lista).
+ */
+export const PLAN_CHANGE_REASONS = ['preco', 'nao_uso', 'faltou_algo', 'em_breve', 'outro'] as const;
+export type PlanChangeReason = (typeof PLAN_CHANGE_REASONS)[number];
+export const PLAN_CHANGE_REASON_LABEL: Record<PlanChangeReason, string> = {
+  preco: 'O preço',
+  nao_uso: 'Não uso os recursos a mais',
+  faltou_algo: 'O plano deixou algo a desejar',
+  em_breve: 'O recurso que eu queria ainda está "em breve"',
+  outro: 'Outro motivo',
+};
 
 export const isPlan = (v: unknown): v is Plan => typeof v === 'string' && KNOWN_PLANS.has(v);
 
@@ -96,12 +161,13 @@ export function planCatalog() {
     trialDays: TRIAL_DAYS,
     includedClinics: INCLUDED_CLINICS,
     additionalClinicPriceCents: ADDITIONAL_CLINIC_PRICE_CENTS,
-    essentials: [...ESSENTIALS],
+    essentials: ESSENTIALS.map((e) => ({ label: e.label, details: [...e.details] })),
+    changeReasons: PLAN_CHANGE_REASONS.map((key) => ({ key, label: PLAN_CHANGE_REASON_LABEL[key] })),
     plans: PLANS.map((key) => ({
       key,
       label: PLAN_LABEL[key],
       monthlyPriceCents: PLAN_PRICE_CENTS[key],
-      features: PLAN_FEATURES[key].map((f) => ({ key: f, label: FEATURE_LABEL[f], comingSoon: COMING_SOON.has(f) })),
+      features: PLAN_FEATURES[key].map((f) => ({ key: f, label: FEATURE_LABEL[f], comingSoon: COMING_SOON.has(f), details: [...FEATURE_DETAILS[f]] })),
     })),
   };
 }

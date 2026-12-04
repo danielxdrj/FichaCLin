@@ -54,7 +54,11 @@ describe('Catálogo dos planos', () => {
     // O que ainda não está em operação sai marcado, para as telas e o site mostrarem "em breve".
     const soon = r.body.plans.find((p: any) => p.key === 'max').features.filter((f: any) => f.comingSoon).map((f: any) => f.key);
     expect(soon).toEqual(['automations', 'ai_radiografia']);
-    expect(r.body.essentials).toContain('Exportação de todos os dados');
+    expect(r.body.essentials.map((e: any) => e.label)).toContain('Exportação de todos os dados');
+    // Cada item traz o detalhe que o cartão do plano mostra ao ser aberto.
+    expect(r.body.essentials.every((e: any) => e.details.length > 0)).toBe(true);
+    expect(r.body.plans[1].features.every((f: any) => f.details.length > 0)).toBe(true);
+    expect(r.body.changeReasons.map((x: any) => x.key)).toEqual(['preco', 'nao_uso', 'faltou_algo', 'em_breve', 'outro']);
   });
 
   it('o Modelo 3D é só do Max, mas o operador pode liberar para uma conta', () => {

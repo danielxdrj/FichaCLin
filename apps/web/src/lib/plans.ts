@@ -7,7 +7,8 @@ export interface PlanInfo {
   label: string;
   monthlyPriceCents: number;
   /** `comingSoon`: o recurso faz parte do plano, mas ainda não está em operação (a tela mostra "em breve"). */
-  features: { key: string; label: string; comingSoon: boolean }[];
+  /** `details`: o que o cartão do plano mostra ao ser aberto. */
+  features: { key: string; label: string; comingSoon: boolean; details: string[] }[];
 }
 /** Catálogo público dos planos (GET /api/plans). Os preços têm uma fonte só: a API (domain/entitlements.ts). */
 export interface PlanCatalog {
@@ -15,7 +16,10 @@ export interface PlanCatalog {
   includedClinics: number;
   /** null = valor ainda não definido ("consulte"). */
   additionalClinicPriceCents: number | null;
-  essentials: string[];
+  /** O que todo plano inclui, com o detalhe de cada item. */
+  essentials: { label: string; details: string[] }[];
+  /** Motivos oferecidos a quem migra para o plano menor. */
+  changeReasons: { key: string; label: string }[];
   plans: PlanInfo[];
 }
 

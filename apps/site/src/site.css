@@ -201,8 +201,19 @@ button, input, textarea { font: inherit; color: inherit; }
 .plan-price strong { font-family: var(--font-display); font-size: clamp(34px, 3.6vw, 44px); font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .plan-price span { color: var(--text-muted); font-size: 15px; }
 .plan .ticks { margin-top: 0; }
+/* O cartão abre com um clique e mostra o detalhe de cada item (site.ts). Sem script, o detalhe fica à mostra. */
+.plan-detail { list-style: disc; margin: 6px 0 2px; padding-left: 18px; display: grid; gap: 4px; color: var(--text-muted); font-size: 14px; }
+.ticks .plan-detail li { display: list-item; font-size: 14px; }
+.plan-more { display: none; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 0; border: 0; background: none; cursor: pointer;
+  color: var(--text-default); font: inherit; font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.plan-more .icon { transition: transform 0.15s; }
+.js .plan { cursor: pointer; transition: border-color 0.15s; }
+.js .plan:hover { border-color: var(--color-primary); }
+.js .plan-more { display: inline-flex; }
+.js .plan:not(.open) .plan-detail { display: none; }
+.plan.open .plan-more .icon { transform: rotate(180deg); }
 .plan-actions { margin-top: auto; padding-top: 8px; display: grid; gap: 10px; }
-.plan-notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; max-width: 900px; margin: 24px auto 0; align-items: start; }
+.plan-notes { display: grid; gap: 24px; max-width: 900px; margin: 24px auto 0; align-items: start; }
 .note-card { padding: clamp(20px, 2.6vw, 28px); border-radius: 16px; background: var(--neutral-surface); border: 1px solid var(--neutral-border); }
 .note-card h3 { font-size: 18px; }
 .kv { margin: 16px 0 0; }

@@ -24,11 +24,17 @@ function fichaclinSite(appUrl: string, siteUrl: string | null): Plugin {
   const plans = catalog.plans.map((p) => {
     const featured = p.key === fullest.key;
     const signup = `${appUrl}/cadastro?plano=${encodeURIComponent(p.key)}`;
+    // O detalhe de cada item fica no HTML (bom para busca e para quem está sem script) e o cartão abre com um clique.
+    const details = (list: string[]) =>
+      list.length ? `<ul class="plan-detail">${list.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>` : '';
+    const essentials = catalog.essentials.map(
+      (e) => `                <li>${icon('check')} <span>${esc(e.label)}${details(e.details)}</span></li>`,
+    );
     const items = fullest.features.map((f) => {
       const has = p.features.some((x) => x.key === f.key);
       const soon = has && f.comingSoon ? ' <span class="tag soon">em breve</span>' : '';
       return has
-        ? `                <li>${icon('check')} <span>${esc(f.label)}${soon}</span></li>`
+        ? `                <li>${icon('check')} <span>${esc(f.label)}${soon}${details(f.details)}</span></li>`
         : `                <li class="off">${icon('x')} <span>${esc(f.label)}<span class="sr-only"> (não incluído)</span></span></li>`;
     });
     return [
@@ -36,9 +42,10 @@ function fichaclinSite(appUrl: string, siteUrl: string | null): Plugin {
       `              <header><h3>${esc(p.label)}</h3>${featured ? '<span class="tag">Mais completo</span>' : ''}</header>`,
       `              <p class="plan-price"><strong>${esc(brl(p.monthlyPriceCents))}</strong> <span>por mês</span></p>`,
       '              <ul class="ticks">',
-      `                <li>${icon('check')} <span>Tudo o que é essencial para o atendimento</span></li>`,
+      ...essentials,
       ...items,
       '              </ul>',
+      `              <button type="button" class="plan-more" aria-expanded="false">${icon('chevronDown')} <span>Ver tudo o que o plano inclui</span></button>`,
       '              <div class="plan-actions">',
       `                <a class="btn btn-lg${featured ? ' btn-primary' : ''}" href="${esc(signup)}">Testar ${catalog.trialDays} dias grátis</a>`,
       `                <a class="btn btn-lg" href="${esc(`${signup}&assinar=1`)}">Assinar agora</a>`,
@@ -72,7 +79,6 @@ function fichaclinSite(appUrl: string, siteUrl: string | null): Plugin {
     APP_URL: esc(appUrl),
     TRIAL_DAYS: String(catalog.trialDays),
     PLANS: plans.join('\n'),
-    ESSENTIALS: catalog.essentials.map((e) => `                <li>${icon('check')} <span>${esc(e)}</span></li>`).join('\n'),
     CLINICS: clinics,
     HEAD_SEO: headSeo,
     YEAR: String(new Date().getFullYear()),
