@@ -75,6 +75,7 @@ const PAIRS = [
   ['--inverse-accent', '--inverse-bg', 3, 'ícone do aviso temporário'],
   ['--brand-surface-ink', '--brand-surface', 4.5, 'título da tela de entrada'],
   ['--brand-surface-muted', '--brand-surface', 4.5, 'texto da tela de entrada'],
+  ['--brand-surface-accent', '--brand-surface', 4.5, 'destaque e ícones da tela de entrada'],
 ];
 // Independem da paleta: conferidos uma vez por modo.
 const BASE_PAIRS = [
@@ -113,8 +114,5 @@ for (const palette of palettes) {
     console.log(`${palette.padEnd(9)} ${mode === 'light' ? 'claro ' : 'escuro'}  menor contraste ${Math.min(...ratios).toFixed(2)}:1 · distância da cor de erro ΔE ${dE.toFixed(0)}`);
   }
 }
-// A prévia da tela de entrada é sempre clara (cartões brancos), em qualquer modo.
-for (const palette of palettes) check({ ...env(palette, 'light'), '--white': '#ffffff' }, ['--pal-l-ink', '--white', 4.5, 'horário na prévia da tela de entrada'], palette);
-
 console.log(failures ? `\n${failures} par(es) abaixo do mínimo.` : `\nTodas as ${palettes.length * 2} combinações passaram.`);
 process.exit(failures ? 1 : 0);

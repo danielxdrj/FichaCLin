@@ -78,11 +78,15 @@ export function ResetPasswordPage() {
   const navigate = useNavigate();
   const { refresh } = useSession();
   // Token no fragmento (#token=…), que o navegador não envia ao servidor; aceita também ?token= de links antigos.
-  const [token] = useState(() => {
-    const t = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('token') ?? new URLSearchParams(window.location.search).get('token') ?? '';
-    if (t) window.history.replaceState(null, '', window.location.pathname);
-    return t;
-  });
+  // A leitura não tem efeito colateral: o React pode rodar o inicializador duas vezes (StrictMode) e, se a
+  // primeira já apagasse o token da barra de endereço, a segunda leria vazio e a tela diria "Link incompleto".
+  const [token] = useState(
+    () => new URLSearchParams(window.location.hash.replace(/^#/, '')).get('token') ?? new URLSearchParams(window.location.search).get('token') ?? '',
+  );
+  // Depois de lido, o token sai da barra de endereço (e do histórico) para não ficar exposto.
+  useEffect(() => {
+    if (token) window.history.replaceState(null, '', window.location.pathname);
+  }, [token]);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [done, setDone] = useState(false);
