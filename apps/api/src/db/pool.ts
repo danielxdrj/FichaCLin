@@ -6,6 +6,17 @@ pg.types.setTypeParser(1082, (v) => v);
 
 let pool: pg.Pool | null = null;
 
+type PoolErrorLogger = (err: Error, where: 'ociosa' | 'em uso') => void;
+
+let logPoolError: PoolErrorLogger = (err, where) => {
+  console.error(`conexão ${where} com o banco caiu: ${err.message}`);
+};
+
+/** Troca o destino do aviso de conexão perdida (a API usa o log do servidor). */
+export function setPoolErrorLogger(fn: PoolErrorLogger): void {
+  logPoolError = fn;
+}
+
 export function getPool(): pg.Pool {
   if (!pool) {
     pool = new pg.Pool({
@@ -17,6 +28,16 @@ export function getPool(): pg.Pool {
       // Nenhuma consulta isolada pode prender o banco; transação esquecida aberta é encerrada.
       statement_timeout: 30_000,
       idle_in_transaction_session_timeout: 60_000,
+    });
+    // Banco reiniciado, failover ou rede cortada derrubam conexões abertas. Sem ouvinte, o Node trata o
+    // evento 'error' como exceção não capturada e encerra a API. Com ele, a conexão é só descartada:
+    // o pool abre outra na próxima requisição e a API volta sozinha quando o banco volta.
+    pool.on('error', (err) => logPoolError(err, 'ociosa'));
+    // Enquanto a conexão está emprestada (transação aberta, entre uma consulta e outra), o pool retira o
+    // ouvinte dele; este fica na conexão a vida inteira. A consulta seguinte falha, vira erro da requisição,
+    // e a conexão é descartada ao ser devolvida.
+    pool.on('connect', (client) => {
+      client.on('error', (err) => logPoolError(err, 'em uso'));
     });
   }
   return pool;

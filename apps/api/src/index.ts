@@ -1,10 +1,13 @@
 import { buildApp } from './server.js';
 import { config } from './config.js';
-import { dbRoleProblems, getPool } from './db/pool.js';
+import { dbRoleProblems, getPool, setPoolErrorLogger } from './db/pool.js';
 import { startJobs } from './services/jobs.js';
 import { secretBoxProblem } from './services/secret-box.js';
 
 const app = await buildApp({ logger: true });
+
+// Conexão derrubada pelo banco não derruba a API: fica registrada e o pool abre outra.
+setPoolErrorLogger((err, where) => app.log.error({ err: err.message }, `conexão ${where} com o banco caiu`));
 
 // Chave para cifrar o segredo do 2FA (obrigatória em produção).
 const keyProblem = secretBoxProblem();
