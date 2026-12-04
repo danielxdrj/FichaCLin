@@ -16,9 +16,9 @@ const PHOTO = Object.values(
 )[0];
 
 const BENEFITS: [icon: string, label: ReactNode][] = [
-  ['calendar', <>Agendamentos{' '}<br />inteligentes</>],
+  ['calendar', <>Agenda{' '}<br />do consultório</>],
   ['users', <>Gestão de{' '}<br />pacientes</>],
-  ['barChart', <>Relatórios{' '}<br />completos</>],
+  ['clipboard', <>Prontuário{' '}<br />completo</>],
   ['shieldCheck', <>Segurança{' '}<br />e confiabilidade</>],
 ];
 
@@ -62,7 +62,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
         </div>
         <div className="auth-pitch">
           <h1>Sua clínica<br /> mais organizada,<br /> <em>mais eficiente.</em></h1>
-          <p className="lede">Gerencie agendamentos, pacientes, financeiro e muito mais, em um só lugar.</p>
+          <p className="lede">Agenda, prontuário, odontograma, anamnese e radiografias em um só lugar.</p>
         </div>
         <ul className="auth-benefits">
           {BENEFITS.map(([icon, label]) => (

@@ -44,7 +44,7 @@ export function TermsCheck({ checked, onChange }: { checked: boolean; onChange: 
 const PLAN_KEYS: PlanKey[] = ['simples', 'max'];
 const PLAN_PITCH: Record<PlanKey, string> = {
   simples: 'Tudo o que é essencial para o atendimento.',
-  max: 'O essencial, mais automações, leitura de radiografia por IA e Modelo 3D.',
+  max: 'O essencial, mais Modelo 3D. Em breve: automações e leitura de radiografia por IA.',
 };
 
 /**

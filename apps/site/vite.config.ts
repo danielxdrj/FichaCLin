@@ -5,19 +5,12 @@ import { planCatalog } from '../api/src/domain/entitlements';
  * Site institucional: HTML estático (bom para busca) gerado no build.
  *
  * - Planos, preços, teste grátis e o que cada plano inclui vêm da MESMA fonte da API
- *   (apps/api/src/domain/entitlements.ts): mudou lá, muda aqui no próximo build.
+ *   (apps/api/src/domain/entitlements.ts): mudou lá, muda aqui no próximo build. O mesmo vale para a etiqueta
+ *   "em breve" dos recursos que ainda não estão em operação (`COMING_SOON`, no mesmo arquivo).
  * - APP_URL: endereço do sistema, para "Entrar", "Cadastrar" e os botões dos planos
  *   (`/cadastro?plano=…` e `&assinar=1`).
  * - WWW_URL: endereço do próprio site, para o link canônico e o sitemap.
  */
-
-/**
- * Recursos do catálogo que ainda não estão em operação para o cliente. O site marca "em breve" para não
- * prometer o que a pessoa não vai encontrar ao entrar. Quando o recurso entrar em operação, tire daqui.
- * - automations: a tela de Automações existe, mas o envio dos lembretes ainda não foi ligado.
- * - ai_radiografia: desligada no servidor por padrão (AI_RADIOGRAPH_ENABLED; ver ADR-005).
- */
-const EM_BREVE = new Set(['automations', 'ai_radiografia']);
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const brl = (cents: number) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -33,7 +26,7 @@ function fichaclinSite(appUrl: string, siteUrl: string | null): Plugin {
     const signup = `${appUrl}/cadastro?plano=${encodeURIComponent(p.key)}`;
     const items = fullest.features.map((f) => {
       const has = p.features.some((x) => x.key === f.key);
-      const soon = has && EM_BREVE.has(f.key) ? ' <span class="tag soon">em breve</span>' : '';
+      const soon = has && f.comingSoon ? ' <span class="tag soon">em breve</span>' : '';
       return has
         ? `                <li>${icon('check')} <span>${esc(f.label)}${soon}</span></li>`
         : `                <li class="off">${icon('x')} <span>${esc(f.label)}<span class="sr-only"> (não incluído)</span></span></li>`;

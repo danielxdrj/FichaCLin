@@ -301,7 +301,11 @@ export function WorkspacePlanPage() {
                     return (
                       <li key={f.key} className={has ? undefined : 'off'}>
                         <Icon name={has ? 'check' : 'x'} size={16} />
-                        <span>{f.label}{!has && <span className="sr-only"> (não incluído)</span>}</span>
+                        <span>
+                          {f.label}
+                          {has && f.comingSoon && <> <span className="tag warning">em breve</span></>}
+                          {!has && <span className="sr-only"> (não incluído)</span>}
+                        </span>
                       </li>
                     );
                   })}
@@ -449,7 +453,7 @@ function ChangePlanMessage({ sub, catalog, to }: { sub: Subscription; catalog: P
   return (
     <div className="stack" style={{ gap: 10 }}>
       <p>O plano {label(sub.plan)} continua até {formatDate(sub.period?.end)}, fim do período atual. A partir daí a conta passa para o {label(to)}, por {formatPrice(price(to))} por mês.</p>
-      {lost.length > 0 && <p>Deixam de estar disponíveis: {lost.map((f) => f.label).join('; ')}.</p>}
+      {lost.length > 0 && <p>Deixam de estar disponíveis: {lost.map((f) => (f.comingSoon ? `${f.label} (em breve)` : f.label)).join('; ')}.</p>}
       <p>Você pode desistir da troca até essa data.</p>
     </div>
   );
