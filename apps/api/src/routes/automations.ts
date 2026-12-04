@@ -4,7 +4,7 @@ import { auditFor, auth, guards, requireFeature, requirePermission, requireWrita
 import { getMailer } from '../services/mailer.js';
 
 /**
- * Automações (plano Master): o proprietário liga ou desliga, de forma geral, o lembrete de consulta por e-mail e
+ * Automações (plano Max): o proprietário liga ou desliga, de forma geral, o lembrete de consulta por e-mail e
  * por WhatsApp, e consulta o histórico de execução (para quem foi, quando e de qual consulta).
  * O envio é feito pelo executor das automações (services/automations.ts descreve o contrato); estas rotas
  * só guardam a escolha e mostram o histórico. Nada é simulado.

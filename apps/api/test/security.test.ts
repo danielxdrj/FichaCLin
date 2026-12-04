@@ -232,12 +232,22 @@ describe('RLS no banco: todas as tabelas de consultório (REQ-26)', () => {
     });
   });
 
-  it('o papel da aplicação não altera situação, plano nem teste do consultório', async () => {
+  it('o papel da aplicação não altera situação, plano, teste nem responsável da conta', async () => {
     await asApp(clinicA, async (db) => {
-      await expect(db.query("UPDATE clinics SET billing_status = 'active' WHERE id = $1", [clinicA])).rejects.toThrow(/permission denied/);
+      await expect(db.query("UPDATE accounts SET billing_status = 'active' WHERE id = (SELECT account_id FROM clinics WHERE id = $1)", [clinicA])).rejects.toThrow(/permission denied/);
     });
     await asApp(clinicA, async (db) => {
-      await expect(db.query("UPDATE clinics SET trial_ends_at = now() + interval '10 years' WHERE id = $1", [clinicA])).rejects.toThrow(/permission denied/);
+      await expect(db.query("UPDATE accounts SET trial_ends_at = now() + interval '10 years' WHERE id = (SELECT account_id FROM clinics WHERE id = $1)", [clinicA])).rejects.toThrow(/permission denied/);
+    });
+    await asApp(clinicA, async (db) => {
+      await expect(db.query(`UPDATE accounts SET plan = 'max' WHERE id = (SELECT account_id FROM clinics WHERE id = $1)`, [clinicA])).rejects.toThrow(/permission denied/);
+    });
+    await asApp(clinicA, async (db) => {
+      await expect(db.query('UPDATE accounts SET owner_user_id = owner_user_id WHERE id = (SELECT account_id FROM clinics WHERE id = $1)', [clinicA])).rejects.toThrow(/permission denied/);
+    });
+    // Um consultório não muda de conta pelo papel da aplicação.
+    await asApp(clinicA, async (db) => {
+      await expect(db.query('UPDATE clinics SET account_id = account_id WHERE id = $1', [clinicA])).rejects.toThrow(/permission denied/);
     });
     await asApp(clinicA, async (db) => {
       const r = await db.query('UPDATE clinics SET phone = phone WHERE id = $1', [clinicA]);
@@ -496,7 +506,7 @@ describe('Convites (o dono não define senha de ninguém)', () => {
 
   it('limite de usuários do plano (quando definido) é aplicado no backend', async () => {
     const { session, clinicId } = await h.signup('limite.dono@dev.fichaclin.test', 'Consultório Limite');
-    await owner.query(`UPDATE clinics SET feature_overrides = '{"maxUsers": 1}' WHERE id = $1`, [clinicId]);
+    await owner.query(`UPDATE accounts SET feature_overrides = '{"maxUsers": 1}' WHERE id = (SELECT account_id FROM clinics WHERE id = $1)`, [clinicId]);
     const r = await session.call('POST', '/api/invitations', { email: 'mais.um@dev.fichaclin.test', role: 'reception' });
     expect(r.status).toBe(403);
     expect(r.body.code).toBe('PLAN_LIMIT');

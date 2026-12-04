@@ -70,7 +70,7 @@ describe('Leitura de radiografia por IA', () => {
     expect(noPlan.status).toBe(403);
     expect(noPlan.body.code).toBe('PLAN_FEATURE');
 
-    await owner.query("UPDATE clinics SET plan = 'master' WHERE id = $1", [clinicId]);
+    await owner.query("UPDATE accounts SET plan = 'max' WHERE id = (SELECT account_id FROM clinics WHERE id = $1)", [clinicId]);
     expect((await dono.call('GET', '/api/readings/status')).body).toEqual({ available: false, plan: true, server: false });
     const off = await dono.call('POST', readingUrl(x));
     expect(off.status).toBe(503);

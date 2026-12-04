@@ -18,6 +18,8 @@ export interface AuthContext {
   mfaRequired: boolean;
   pendingLegal: { id: string; kind: string; version: number; title: string }[];
   clinicId: string | null;
+  /** Conta (contratante) a que o consultório da sessão pertence. O plano e a situação são da conta. */
+  accountId: string | null;
   role: Role | null;
   permissions: Permission[];
   /** Situação EFETIVA: teste vencido já conta como suspenso, mesmo antes da rotina gravar a mudança. */
@@ -50,7 +52,9 @@ export async function pendingLegalDocs(userId: string, db: Pick<PoolClient, 'que
   return rows as AuthContext['pendingLegal'];
 }
 
+/** Situação da CONTA a que o consultório pertence (plano, teste e pagamento são da conta, não da clínica). */
 interface ClinicState {
+  account_id: string;
   billing_status: BillingStatus;
   suspension_reason: string | null;
   trial_ends_at: Date | null;
@@ -60,7 +64,7 @@ interface ClinicState {
   feature_overrides: unknown;
 }
 
-/** Hook global: resolve sessão, vínculo, permissões e a situação do consultório. */
+/** Hook global: resolve sessão, vínculo, permissões e a situação da conta do consultório. */
 export async function loadAuth(req: FastifyRequest): Promise<void> {
   req.auth = null;
   const token = req.cookies?.[config.session.cookieName];
@@ -78,11 +82,11 @@ export async function loadAuth(req: FastifyRequest): Promise<void> {
     if (current) {
       // Comparação feita no banco (now() do Postgres): não depende do fuso nem do relógio do servidor da API.
       const c = await db.query<ClinicState>(
-        `SELECT billing_status, suspension_reason, trial_ends_at, plan, feature_overrides,
-                (billing_status = 'trial' AND trial_ends_at IS NOT NULL AND trial_ends_at <= now()) AS trial_expired,
-                CASE WHEN billing_status = 'trial' AND trial_ends_at IS NOT NULL
-                     THEN greatest(0, ceil(extract(epoch FROM trial_ends_at - now()) / 86400))::int END AS trial_days_left
-           FROM clinics WHERE id = $1`,
+        `SELECT a.id AS account_id, a.billing_status, a.suspension_reason, a.trial_ends_at, a.plan, a.feature_overrides,
+                (a.billing_status = 'trial' AND a.trial_ends_at IS NOT NULL AND a.trial_ends_at <= now()) AS trial_expired,
+                CASE WHEN a.billing_status = 'trial' AND a.trial_ends_at IS NOT NULL
+                     THEN greatest(0, ceil(extract(epoch FROM a.trial_ends_at - now()) / 86400))::int END AS trial_days_left
+           FROM clinics c JOIN accounts a ON a.id = c.account_id WHERE c.id = $1`,
         [current.clinic_id],
       );
       clinic = c.rows[0] ?? null;
@@ -102,6 +106,7 @@ export async function loadAuth(req: FastifyRequest): Promise<void> {
     mfaRequired: session.mfa_required,
     pendingLegal: ctx.pendingLegal,
     clinicId: ctx.current ? session.clinic_id : null,
+    accountId: c?.account_id ?? null,
     role: ctx.current?.role ?? null,
     permissions: ctx.current ? effectivePermissions(ctx.current.role, ctx.current.permissions) : [],
     billingStatus: status,
@@ -149,11 +154,11 @@ export function requirePermission(p: Permission): Guard {
   };
 }
 
-/** Recurso EXTRA do plano do consultório (domain/entitlements.ts). Essenciais nunca usam esta guarda. */
+/** Recurso EXTRA do plano da conta (domain/entitlements.ts). Essenciais nunca usam esta guarda. */
 export function requireFeature(f: ExtraFeature): Guard {
   return async (req) => {
     if (!req.auth?.features.includes(f)) {
-      throw new HttpError(403, 'PLAN_FEATURE', 'Este recurso não está incluído no plano do consultório. Fale com o suporte.');
+      throw new HttpError(403, 'PLAN_FEATURE', 'Este recurso não está incluído no plano contratado. Fale com o suporte.');
     }
   };
 }

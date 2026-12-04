@@ -1,15 +1,15 @@
 /**
- * Recursos contratados por consultório (ponto único de decisão; ver docs/produto/AUDITORIA-E-PLANO.md, W3).
+ * Recursos contratados (ponto único de decisão; ver docs/produto/AUDITORIA-E-PLANO.md, W3).
  *
- * - O plano é do CONSULTÓRIO e é independente das permissões de cada usuário (domain/permissions.ts):
- *   uma rota pode exigir as duas coisas, e o backend sempre valida — a interface só reflete.
+ * - O plano é da CONTA (quem contrata) e vale para todas as clínicas dela. É independente das permissões de
+ *   cada usuário (domain/permissions.ts): uma rota pode exigir as duas coisas, e o backend sempre valida —
+ *   a interface só reflete.
  * - Recursos ESSENCIAIS nunca dependem de plano: prontuário, agenda, exportação dos dados, segurança,
  *   auditoria e suporte. Não se bloqueia o acesso do cliente aos próprios dados para pressionar contratação.
- * - Recursos EXTRAS podem ser limitados por plano no futuro. Os planos ainda não têm nomes, preços
- *   nem limites definidos; por isso todo plano conhecido recebe todos os extras e nenhum limite.
- * - Exceções por consultório ficam em `clinics.feature_overrides` (só o operador altera).
- * - Situação indeterminada (plano desconhecido ou consultório sem situação): extras desligados,
- *   essenciais preservados — comportamento seguro.
+ * - Recursos EXTRAS dependem do plano. Limites (ex.: usuários) ainda não têm números definidos.
+ * - Exceções por conta ficam em `accounts.feature_overrides` (só o operador altera).
+ * - Situação indeterminada (plano desconhecido, plano ainda não escolhido ou conta sem situação): extras
+ *   desligados, essenciais preservados — comportamento seguro.
  */
 export const EXTRA_FEATURES = ['branding', 'automations', 'ai_radiografia'] as const;
 export type ExtraFeature = (typeof EXTRA_FEATURES)[number];
@@ -21,17 +21,20 @@ export const FEATURE_LABEL: Record<ExtraFeature, string> = {
 };
 
 /**
- * Planos: Tradicional e Master (decisão do produto, 28/11/2026). "essencial" é o valor padrão antigo do banco e
- * vale como Tradicional. Preços e limites continuam sem definição aqui.
- * - Tradicional: identidade visual; sem automações.
- * - Master: identidade visual, automações e leitura de radiografia por IA (esta também depende de o servidor ter a
+ * Planos: Simples e Max (decisão do produto, 04/12/2026; antes "Tradicional" e "Master" — o nome mudou para não
+ * confundir com o Master, que é quem administra a conta).
+ * - Simples: identidade visual; sem automações.
+ * - Max: identidade visual, automações e leitura de radiografia por IA (esta também depende de o servidor ter a
  *   leitura ligada; ver config.aiRadiograph).
  */
-const KNOWN_PLANS = new Set(['essencial', 'tradicional', 'master']);
+export const PLANS = ['simples', 'max'] as const;
+export type Plan = (typeof PLANS)[number];
+export const PLAN_LABEL: Record<Plan, string> = { simples: 'Simples', max: 'Max' };
+
+const KNOWN_PLANS = new Set<string>(PLANS);
 const PLAN_FEATURES: Record<string, ExtraFeature[]> = {
-  essencial: ['branding'],
-  tradicional: ['branding'],
-  master: ['branding', 'automations', 'ai_radiografia'],
+  simples: ['branding'],
+  max: ['branding', 'automations', 'ai_radiografia'],
 };
 
 export interface Limits {
@@ -61,7 +64,7 @@ function readOverrides(raw: unknown): { features: Partial<Record<ExtraFeature, b
 
 export function entitlements(input: EntitlementInput): Entitlements {
   const known = Boolean(input.status) && Boolean(input.plan) && KNOWN_PLANS.has(input.plan!);
-  // Plano conhecido: os extras daquele plano. Exceções por consultório (feature_overrides) valem por cima.
+  // Plano conhecido: os extras daquele plano. Exceções da conta (feature_overrides) valem por cima.
   const included = known ? PLAN_FEATURES[input.plan!] ?? [] : [];
   const base = Object.fromEntries(EXTRA_FEATURES.map((f) => [f, included.includes(f)])) as Record<ExtraFeature, boolean>;
   const o = readOverrides(input.overrides);

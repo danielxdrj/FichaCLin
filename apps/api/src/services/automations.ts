@@ -4,7 +4,7 @@ import type { PoolClient } from 'pg';
  * Contrato do executor de automações (o envio em si será construído pela equipe do Fichaclin).
  *
  * Para cada consultório (dentro de withTenant, com app.clinic_id definido):
- * 1. `enabledChannels` diz quais canais o consultório ligou (Automações, plano Master).
+ * 1. `enabledChannels` diz quais canais o consultório ligou (Automações, plano Max).
  * 2. `pendingAppointmentReminders` lista as consultas no intervalo, só de pacientes ATIVOS com o consentimento
  *    "receber lembretes e novidades" (finalidade 'marketing') vigente e com contato para o canal, que ainda não
  *    receberam lembrete por aquele canal.

@@ -101,11 +101,16 @@ Enquanto não houver provedor de e-mail transacional, a recuperação de senha �
 **Nunca** rode o seed de desenvolvimento em produção: ele é bloqueado com `NODE_ENV=production`.
 
 **Fim do teste grátis.** A API trata o teste vencido como somente leitura na hora e, a cada 15 minutos, grava a
-mudança (`suspended`, motivo `trial_expired`) com auditoria. Para ativar um consultório contratado:
+mudança (`suspended`, motivo `trial_expired`) com auditoria.
+
+O plano, o teste e a situação de pagamento são da **conta** (tabela `accounts`), e valem para todas as clínicas
+dela. Quem contratou é o Master responsável pela assinatura (`accounts.owner_user_id`). Para ativar uma conta
+contratada ou trocar o plano (`simples` ou `max`):
 
 ```sql
--- como fichaclin_owner (psql no container db)
-UPDATE clinics SET billing_status = 'active', suspension_reason = NULL, suspended_at = NULL WHERE id = '<id>';
+-- como fichaclin_owner (psql no container db). Para achar a conta: SELECT id, name FROM accounts;
+UPDATE accounts SET billing_status = 'active', suspension_reason = NULL, suspended_at = NULL WHERE id = '<id-da-conta>';
+UPDATE accounts SET plan = 'max' WHERE id = '<id-da-conta>';
 ```
 
 ## 5. Atualizar versão

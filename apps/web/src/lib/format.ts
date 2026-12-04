@@ -37,6 +37,9 @@ export function maskCpf(cpf: string | null | undefined): string {
 /** Rótulos de apresentação. Os identificadores internos (owner, dentist, reception) não mudam. */
 export const ROLE_LABEL: Record<string, string> = { owner: 'Proprietário(a)', dentist: 'Dentista', reception: 'Recepção' };
 
+/** Planos da conta (mesmas chaves da API: domain/entitlements.ts). */
+export const PLAN_LABEL: Record<string, string> = { simples: 'Simples', max: 'Max' };
+
 /** Justificativas de cancelamento (mesmas chaves da API: routes/agenda.ts, CANCEL_REASONS). */
 export const CANCEL_REASON_LABEL: Record<string, string> = {
   desmarcou: 'Paciente desmarcou',
