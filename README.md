@@ -14,6 +14,7 @@ SaaS de prontuário odontológico multi-consultório (projeto FORGE / Fichaclin 
 |---|---|
 | `apps/api` | API em Node.js + Fastify + PostgreSQL (RLS por consultório) |
 | `apps/web` | Interface em React + Vite (telas do protótipo do Figma) |
+| `apps/site` | Site institucional: página estática (Vite) com as áreas, os planos e o Fale conosco ([como funciona](apps/site/LEIA-ME.md)) |
 | `docs/conformidade` | PDF de requisitos legais, matriz de conformidade, dúvidas jurídicas |
 | `docs/arquitetura` | Decisões de arquitetura (ADRs) |
 
@@ -27,14 +28,15 @@ cp .env.example .env
 
 ### Opção 1 — stack completa, igual à produção
 
-Sobe os mesmos serviços da VPS: `web` (Caddy + front), `api`, `migrate`, `db` e `backup`
+Sobe os mesmos serviços da VPS: `web` (Caddy + front + site institucional), `api`, `migrate`, `db` e `backup`
 ([ADR-002](docs/arquitetura/ADR-002-producao.md), [guia de produção](docs/deploy/PRODUCAO.md)).
 
 ```bash
 docker compose up -d --build
 ```
 
-Acesse http://localhost:8080. Para criar dados fictícios de teste na primeira vez (o seed roda no container
+Acesse http://localhost:8080 (o site institucional fica em http://localhost:8081). Para criar dados fictícios de
+teste na primeira vez (o seed roda no container
 de migração, que é o único com a credencial do dono do banco):
 
 ```bash
@@ -51,6 +53,7 @@ docker compose up -d db          # só o PostgreSQL (porta 5434)
 npm run db:migrate               # cria tabelas, RLS e gatilhos
 npm run db:seed                  # dados FICTÍCIOS de desenvolvimento
 npm run dev                      # API em :3333 e web em :5173
+npm run dev:site                 # site institucional em :5175 (opcional; o Fale conosco usa a API)
 ```
 
 Acesse http://localhost:5173. As credenciais de desenvolvimento ficam em
@@ -95,8 +98,8 @@ Para recriar o banco do zero: `docker compose down -v` e repita os passos acima.
 
 ```bash
 npm test                         # testes de domínio e de integração (precisa do db rodando)
-npm run typecheck                # TypeScript da API e da web
-npm run build                    # build da API e da web
+npm run typecheck                # TypeScript da API, da web e do site
+npm run build                    # build da API, da web e do site
 ```
 
 Os testes usam o banco `fichaclin_test` (recriado a cada execução), nunca o de desenvolvimento. Cobrem, entre

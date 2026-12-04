@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
+COPY apps/site/package.json apps/site/
 RUN npm ci --workspace apps/api --include-workspace-root=false
 COPY apps/api apps/api
 RUN npm run build -w apps/api
@@ -14,6 +15,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
+COPY apps/site/package.json apps/site/
 RUN npm ci --omit=dev --workspace apps/api --include-workspace-root=false && npm cache clean --force
 COPY --from=build /app/apps/api/dist apps/api/dist
 USER node

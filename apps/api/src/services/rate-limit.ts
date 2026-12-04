@@ -35,6 +35,8 @@ export const RULES = {
   upload: { name: 'upload', limit: 20, windowMs: 10 * MIN },
   /** Leitura de radiografia por IA: cada chamada tem custo; o limite evita disparos repetidos. */
   aiReading: { name: 'leitura-ia', limit: 20, windowMs: 60 * MIN },
+  /** "Fale conosco" do site: público e sem sessão, por isso o limite por IP é baixo. */
+  siteContactIp: { name: 'contato-site-ip', limit: 5, windowMs: 60 * MIN },
 } satisfies Record<string, Rule>;
 
 interface Bucket {

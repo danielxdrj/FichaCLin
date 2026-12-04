@@ -1,4 +1,5 @@
 import type { FastifyBaseLogger } from 'fastify';
+import { SITE_CONTACT_RETENTION_DAYS } from './site-contacts.js';
 import { getPool } from '../db/pool.js';
 import { config } from '../config.js';
 import { ADDITIONAL_CLINIC_PRICE_CENTS, INCLUDED_CLINICS, isPlan, PLAN_LABEL, PLAN_PRICE_CENTS } from '../domain/entitlements.js';
@@ -111,11 +112,24 @@ export async function runSubscriptionCycles(log?: FastifyBaseLogger): Promise<nu
   }
 }
 
+/** Apaga as mensagens do "Fale conosco" do site que passaram do prazo de guarda (migração 019). */
+export async function runSiteContactPurge(log?: FastifyBaseLogger): Promise<number> {
+  try {
+    const { rows } = await getPool().query<{ n: number }>('SELECT purge_site_contacts($1) AS n', [SITE_CONTACT_RETENTION_DAYS]);
+    if (rows[0].n && log) log.info(`${rows[0].n} mensagem(ns) do site apagada(s) pelo prazo de guarda`);
+    return rows[0].n;
+  } catch (err) {
+    log?.error({ err: (err as Error).message }, 'falha na limpeza das mensagens do site');
+    return 0;
+  }
+}
+
 export function startJobs(log: FastifyBaseLogger): void {
   const tick = () => {
     void runTrialExpiration(log);
     void runTrialReminders(log);
     void runSubscriptionCycles(log);
+    void runSiteContactPurge(log);
   };
   tick();
   setInterval(tick, TRIAL_EVERY_MS).unref();

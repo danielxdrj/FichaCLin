@@ -25,6 +25,7 @@ import { readingRoutes } from './routes/readings.js';
 import { workspaceRoutes } from './routes/workspace.js';
 import { planRoutes } from './routes/plans.js';
 import { subscriptionRoutes } from './routes/subscription.js';
+import { siteRoutes } from './routes/site.js';
 
 const HEALTH = '/api/health';
 /**
@@ -149,6 +150,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   await app.register(workspaceRoutes);
   await app.register(planRoutes);
   await app.register(subscriptionRoutes);
+  await app.register(siteRoutes);
 
   return app;
 }
