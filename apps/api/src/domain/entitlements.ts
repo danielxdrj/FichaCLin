@@ -49,7 +49,7 @@ const PLAN_FEATURES: Record<string, ExtraFeature[]> = {
  */
 export const PLAN_PRICE_CENTS: Record<Plan, number> = { simples: 8990, max: 14990 };
 export const INCLUDED_CLINICS = 1;
-export const ADDITIONAL_CLINIC_PRICE_CENTS: number | null = null;
+export const ADDITIONAL_CLINIC_PRICE_CENTS = null as number | null;
 /** Teste grátis: dias corridos a partir da escolha do plano, sem cartão, uma vez por conta. */
 export const TRIAL_DAYS = 7;
 
@@ -65,6 +65,21 @@ export const ESSENTIALS = [
 ] as const;
 
 export const isPlan = (v: unknown): v is Plan => typeof v === 'string' && KNOWN_PLANS.has(v);
+
+/**
+ * Valor mensal da assinatura: o plano mais as clínicas além das incluídas. Enquanto a clínica adicional não tem
+ * preço definido, `totalCents` soma só o que tem preço e `complete` avisa que falta combinar o restante.
+ */
+export function monthlyPrice(plan: Plan, clinics: number) {
+  const extraClinics = Math.max(0, clinics - INCLUDED_CLINICS);
+  return {
+    planCents: PLAN_PRICE_CENTS[plan],
+    extraClinics,
+    extraClinicUnitCents: ADDITIONAL_CLINIC_PRICE_CENTS,
+    totalCents: PLAN_PRICE_CENTS[plan] + extraClinics * (ADDITIONAL_CLINIC_PRICE_CENTS ?? 0),
+    complete: extraClinics === 0 || ADDITIONAL_CLINIC_PRICE_CENTS !== null,
+  };
+}
 
 /** Catálogo público dos planos: o que a tela de cadastro, o Workspace e o site mostram. */
 export function planCatalog() {

@@ -102,6 +102,12 @@ export const ACTION_LABEL: Record<string, string> = {
   'membership.cli': 'Vínculo criado pela operação do Fichaclin',
   'clinic.created': 'Criou a clínica na conta',
   'account.plan_chosen': 'Escolheu o plano da conta',
+  'account.plan_changed': 'Mudou o plano da conta',
+  'account.subscription_requested': 'Pediu a assinatura',
+  'account.subscription_activated': 'Assinatura ativada pela operação do Fichaclin',
+  'account.cancel_requested': 'Pediu o cancelamento da assinatura',
+  'account.cancel_undone': 'Desistiu de cancelar a assinatura',
+  'account.subscription_canceled': 'Assinatura encerrada',
   'account.master_added': 'Tornou uma pessoa Master da conta',
   'account.master_removed': 'Tirou a condição de Master',
   'account.master_cli': 'Master definido pela operação do Fichaclin',
@@ -149,6 +155,7 @@ export const SECURITY_EVENT_LABEL: Record<string, string> = {
   'account.transferred_in': 'Passou a responder pela assinatura de uma conta',
   'account.transferred_out': 'Deixou de responder pela assinatura de uma conta',
   'account.transfer_denied': 'Senha incorreta ao transferir a assinatura',
+  'account.cancel_denied': 'Senha incorreta ao cancelar a assinatura',
   'invitation.accepted': 'Aceitou convite de consultório',
 };
 

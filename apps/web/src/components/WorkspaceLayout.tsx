@@ -17,13 +17,22 @@ export interface WorkspaceMaster { userId: string; name: string; email: string; 
 export interface WorkspaceOverview {
   account: {
     id: string; name: string; plan: string | null; billingStatus: 'trial' | 'active' | 'suspended';
-    suspensionReason: 'trial_expired' | 'plan_required' | 'nonpayment' | 'manual' | null; trialEndsAt: string | null; trialDaysLeft: number | null;
+    suspensionReason: 'trial_expired' | 'plan_required' | 'canceled' | 'nonpayment' | 'manual' | null; trialEndsAt: string | null; trialDaysLeft: number | null;
     /** Recursos extras do plano da conta (valem para todas as clínicas dela). */
     features: string[];
     /** Quem está vendo é o responsável pela assinatura. */
     responsible: boolean;
     /** Conta em teste vigente ou ativa: suspensa não cria nem amplia acessos. */
     writable: boolean;
+    /** Assinatura ativa: fim do ciclo mensal, troca de plano agendada e cancelamento pedido. */
+    periodEnd: string | null;
+    pendingPlan: string | null;
+    cancelAtPeriodEnd: boolean;
+    /** Há um pedido de assinatura à espera da ativação pela equipe do Fichaclin. */
+    subscriptionRequested: boolean;
+    /** Clínicas incluídas no plano e valor mensal de cada adicional (null = sob consulta). */
+    includedClinics: number;
+    additionalClinicPriceCents: number | null;
   };
   clinics: WorkspaceClinic[];
   masters: WorkspaceMaster[];
@@ -86,6 +95,7 @@ export function WorkspaceLayout() {
   const trialEnded = suspended && acc?.suspensionReason === 'trial_expired';
   // Conta que ainda não escolheu o plano: nada é gravado até o responsável pela assinatura escolher.
   const planRequired = suspended && acc?.suspensionReason === 'plan_required';
+  const canceled = suspended && acc?.suspensionReason === 'canceled';
   const days = acc?.trialDaysLeft ?? null;
   const trialEnding = acc?.billingStatus === 'trial' && days !== null && days <= 2;
   const trialText = trialEnded ? 'Teste encerrado'
@@ -93,7 +103,7 @@ export function WorkspaceLayout() {
     : days === 0 ? 'Teste termina hoje'
     : `Teste grátis · ${days} ${days === 1 ? 'dia' : 'dias'}`;
   const trialPill = acc && (acc.billingStatus === 'trial' || trialEnded) && (
-    <NavLink to="/workspace" className={`trial-pill${trialEnded ? ' ended' : trialEnding ? ' ending' : ''}`}>
+    <NavLink to="/workspace/plano" className={`trial-pill${trialEnded ? ' ended' : trialEnding ? ' ending' : ''}`}>
       <Icon name="clock" size={14} /> <span className="trial-text">{trialText}</span>
     </NavLink>
   );
@@ -109,7 +119,7 @@ export function WorkspaceLayout() {
         { to: '/workspace/clinicas', icon: 'clipboard', label: 'Clínicas' },
         { to: '/workspace/pessoas', icon: 'users', label: 'Usuários e acessos' },
         { to: '/workspace/masters', icon: 'key', label: 'Masters' },
-        { to: '/workspace/plano', icon: 'card', label: 'Plano' },
+        { to: '/workspace/plano', icon: 'card', label: 'Plano e assinatura' },
       ]}
       personal={[
         { to: '/workspace/conta', icon: 'user', label: 'Minha conta' },
@@ -136,9 +146,17 @@ export function WorkspaceLayout() {
           <div className="notice-bar danger" role="alert">
             <Icon name="lock" size={16} />
             <span><strong>O período de teste terminou.</strong> Os dados continuam disponíveis para consulta e exportação; novos acessos ficam bloqueados.</span>
+            {acc?.responsible && <><span className="spacer" /><NavLink to="/workspace/plano">Assinar</NavLink></>}
           </div>
         )}
-        {suspended && !trialEnded && !planRequired && (
+        {canceled && (
+          <div className="notice-bar danger" role="alert">
+            <Icon name="lock" size={16} />
+            <span><strong>A assinatura foi cancelada.</strong> Os dados continuam disponíveis para consulta e exportação.</span>
+            {acc?.responsible && <><span className="spacer" /><NavLink to="/workspace/plano">Assinar de novo</NavLink></>}
+          </div>
+        )}
+        {suspended && !trialEnded && !planRequired && !canceled && (
           <div className="notice-bar danger" role="alert">
             <Icon name="lock" size={16} />
             <span><strong>Conta suspensa por inadimplência.</strong> As clínicas ficam em somente leitura; tirar acessos continua possível.</span>

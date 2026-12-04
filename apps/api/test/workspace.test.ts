@@ -220,7 +220,7 @@ describe('Clínicas da conta e acesso por clínica', () => {
     expect(blocked.body.code).toBe('SUBSCRIPTION_REQUIRED');
 
     await owner.query("UPDATE accounts SET billing_status = 'active' WHERE id = $1", [accountId]);
-    const created = await master.call('POST', `/api/workspace/accounts/${accountId}/clinics`, { name: 'Unidade Norte' });
+    const created = await master.call('POST', `/api/workspace/accounts/${accountId}/clinics`, { name: 'Unidade Norte', acceptExtraCost: true });
     expect(created.status).toBe(201);
     clinic2 = created.body.id;
     const overview = (await master.call('GET', `/api/workspace/accounts/${accountId}`)).body;

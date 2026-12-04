@@ -12,10 +12,10 @@ export interface CurrentClinic {
   permissions: string[];
   /**
    * Situação efetiva: teste vencido já aparece como 'suspended' (motivo 'trial_expired'), e conta que ainda não
-   * escolheu o plano também (motivo 'plan_required').
+   * escolheu o plano também (motivo 'plan_required'). 'canceled' = assinatura cancelada, depois do período pago.
    */
   billingStatus: 'trial' | 'active' | 'suspended' | null;
-  suspensionReason: 'trial_expired' | 'plan_required' | 'nonpayment' | 'manual' | null;
+  suspensionReason: 'trial_expired' | 'plan_required' | 'canceled' | 'nonpayment' | 'manual' | null;
   trialEndsAt: string | null;
   trialDaysLeft: number | null;
   plan: string | null;

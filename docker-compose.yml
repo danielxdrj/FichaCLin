@@ -24,6 +24,8 @@ x-api-env: &api-env
   TOTP_ENC_KEYS: ${TOTP_ENC_KEYS:-}
   DPO_NAME: ${DPO_NAME:-Encarregado (a definir)}
   DPO_EMAIL: ${DPO_EMAIL:-encarregado@fichaclin.example}
+  # Caixa da equipe do Fichaclin que recebe os pedidos de assinatura (vazia = o pedido fica só no sistema).
+  CONTACT_EMAIL: ${CONTACT_EMAIL:-}
 
 # Variáveis do job de migração e dos CLIs: papel dono (só aqui).
 x-migrate-env: &migrate-env

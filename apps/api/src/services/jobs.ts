@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { getPool } from '../db/pool.js';
 import { config } from '../config.js';
-import { isPlan, PLAN_LABEL } from '../domain/entitlements.js';
+import { ADDITIONAL_CLINIC_PRICE_CENTS, INCLUDED_CLINICS, isPlan, PLAN_LABEL, PLAN_PRICE_CENTS } from '../domain/entitlements.js';
 import { getMailer } from './mailer.js';
 
 /**
@@ -14,6 +14,8 @@ import { getMailer } from './mailer.js';
  *
  * Lembretes do teste: na mesma cadência, quem responde pela assinatura recebe um e-mail no 5º e outro no 7º dia
  * do teste (ver `runTrialReminders`).
+ *
+ * Virada do ciclo da assinatura: também a cada 15 minutos (ver `runSubscriptionCycles`).
  */
 const TRIAL_EVERY_MS = 15 * 60_000;
 
@@ -91,10 +93,29 @@ export async function runTrialReminders(log?: FastifyBaseLogger): Promise<number
   return sent;
 }
 
+/**
+ * Virada do ciclo mensal das assinaturas ativas (`roll_account_periods`, migração 018): encerra a assinatura
+ * cancelada (somente leitura), aplica a troca agendada para o plano menor, abre o ciclo seguinte e registra a
+ * mensalidade no histórico. Não cobra ninguém: enquanto não há meio de pagamento, a cobrança é feita pela operação.
+ */
+export async function runSubscriptionCycles(log?: FastifyBaseLogger): Promise<number> {
+  try {
+    const { rows } = await getPool().query<{ n: number }>('SELECT roll_account_periods($1, $2, $3, $4) AS n', [
+      PLAN_PRICE_CENTS.simples, PLAN_PRICE_CENTS.max, ADDITIONAL_CLINIC_PRICE_CENTS, INCLUDED_CLINICS,
+    ]);
+    if (rows[0].n && log) log.info(`ciclo da assinatura virado em ${rows[0].n} conta(s)`);
+    return rows[0].n;
+  } catch (err) {
+    log?.error({ err: (err as Error).message }, 'falha na rotina de virada do ciclo da assinatura');
+    return 0;
+  }
+}
+
 export function startJobs(log: FastifyBaseLogger): void {
   const tick = () => {
     void runTrialExpiration(log);
     void runTrialReminders(log);
+    void runSubscriptionCycles(log);
   };
   tick();
   setInterval(tick, TRIAL_EVERY_MS).unref();

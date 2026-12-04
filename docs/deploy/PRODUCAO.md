@@ -58,6 +58,7 @@ age-keygen -o fichaclin-backup-chave-privada.txt
 | `PUBLIC_URL` | `https://app.seudominio.com.br` | recomendado (links de convite e de redefinição de senha) |
 | `FICHACLIN_VERSION` | `0.1.0` | recomendado (permite voltar versão) |
 | `DPO_NAME` / `DPO_EMAIL` | encarregado nomeado | sim (REQ-10) |
+| `CONTACT_EMAIL` | caixa da equipe do Fichaclin que recebe os pedidos de assinatura | recomendado (sem ela, consulte os pedidos pelo CLI) |
 | `BACKUP_AGE_RECIPIENT` | `age1...` | sim (sem ela o backup não roda) |
 | `BACKUP_RCLONE_REMOTE` | `backup:fichaclin-backups` | sim (REQ-29) |
 | `BACKUP_RCLONE_TYPE` | `s3` | sim |
@@ -88,8 +89,10 @@ teste ficam num lugar só (`apps/api/src/domain/entitlements.ts`) e saem pela ro
 
 - O link do site leva o plano escolhido: `/cadastro?plano=simples` ou `/cadastro?plano=max`. O teste grátis de
   7 dias começa no cadastro, já no plano escolhido, sem cartão.
-- Quem se cadastra sem plano no link escolhe no primeiro acesso (**Workspace · Plano**, "Escolha o seu plano").
-  Até a escolha, nada é gravado nas clínicas da conta (somente leitura, código `PLAN_REQUIRED`).
+- O botão "Assinar agora" do site acrescenta `&assinar=1`: depois do cadastro (ou da entrada), a pessoa confirma
+  o pedido de assinatura em **Workspace · Plano e assinatura**.
+- Quem se cadastra sem plano no link escolhe no primeiro acesso (**Workspace · Plano e assinatura**, "Escolha o
+  seu plano"). Até a escolha, nada é gravado nas clínicas da conta (somente leitura, código `PLAN_REQUIRED`).
 - Só quem responde pela assinatura escolhe o plano, e o teste vale **uma vez por conta**.
 - O cadastro pergunta se a pessoa também atende: quem atende informa o CRO e entra como dentista; quem só
   administra fica Master, sem acesso aos prontuários.
@@ -132,15 +135,45 @@ mudança (`suspended`, motivo `trial_expired`) com auditoria.
 do teste (uma vez cada, mesmo com várias réplicas da API). Eles **só saem com um provedor de e-mail configurado**
 (`setMailer`, ver `apps/api/src/services/mailer.ts`); sem provedor nada é enviado nem marcado como avisado.
 
-O plano, o teste e a situação de pagamento são da **conta** (tabela `accounts`), e valem para todas as clínicas
-dela. Quem contratou é o Master responsável pela assinatura (`accounts.owner_user_id`). Para ativar uma conta
-contratada ou trocar o plano (`simples` ou `max`):
+O plano, o teste e a assinatura são da **conta** (tabela `accounts`), e valem para todas as clínicas dela. Quem
+contratou é o Master responsável pela assinatura (`accounts.owner_user_id`).
 
-```sql
--- como fichaclin_owner (psql no container db). Para achar a conta: SELECT id, name FROM accounts;
-UPDATE accounts SET billing_status = 'active', suspension_reason = NULL, suspended_at = NULL WHERE id = '<id-da-conta>';
-UPDATE accounts SET plan = 'max' WHERE id = '<id-da-conta>';
+**Assinatura (sem meio de pagamento integrado).** O sistema **não cobra ninguém**: ele registra o pedido, o
+ciclo mensal, as trocas de plano e o histórico; o pagamento é combinado fora dele.
+
+1. O responsável clica em **Assinar agora** (Workspace · Plano e assinatura). O pedido fica registrado e, se
+   `CONTACT_EMAIL` e o provedor de e-mail estiverem configurados, a equipe recebe um aviso. Conta nova que pede a
+   assinatura sem ter feito o teste ganha os 7 dias do mesmo jeito, para já poder usar.
+2. A equipe combina o pagamento com o responsável e, com ele confirmado, ativa a conta:
+
+```bash
+# pedidos em aberto (conta, plano pedido, responsável e e-mail)
+docker compose run --rm migrate node apps/api/dist/cli/account-subscription.js requests
+# ativa a assinatura. Sem --plan vale o plano do pedido; sem --start o primeiro período pago começa agora, ou no
+# fim do teste grátis se ele ainda não terminou (quem assina no teste não perde os dias que faltam)
+docker compose run --rm migrate node apps/api/dist/cli/account-subscription.js activate --account <id-da-conta> [--plan simples|max] [--start 2026-12-10]
+# registra no histórico um pagamento recebido
+docker compose run --rm migrate node apps/api/dist/cli/account-subscription.js payment --account <id-da-conta> --amount 149,90 --ref "PIX de 10/12/2026"
 ```
+
+Depois de ativa, a conta segue sozinha (rotina de 15 minutos):
+
+- **Ciclo mensal.** No fim de cada período o ciclo avança um mês e a mensalidade (plano + clínicas adicionais)
+  entra no histórico como valor devido. Não há suspensão automática por falta de pagamento: quem suspende é a
+  equipe (`UPDATE accounts SET billing_status = 'suspended', suspension_reason = 'nonpayment', suspended_at = now() WHERE id = '<id-da-conta>';`,
+  como `fichaclin_owner`).
+- **Troca de plano.** O responsável muda pelo Workspace. Para o plano maior vale na hora e o proporcional aos dias
+  que faltam entra no histórico; para o menor, vale na virada do ciclo. No teste a troca é livre e não cobra nada.
+- **Cancelamento.** O responsável cancela pelo Workspace, confirmando com a senha. A assinatura vale até o fim do
+  período pago; depois a conta fica somente leitura (motivo `canceled`, código `SUBSCRIPTION_CANCELED`), sem
+  apagar nada. Para voltar, ele pede a assinatura de novo.
+- **Clínica adicional.** O plano inclui 1 clínica. As demais exigem assinatura ativa, só o responsável cria e a
+  tela pede a confirmação do valor mensal. Enquanto o valor não estiver definido
+  (`ADDITIONAL_CLINIC_PRICE_CENTS = null` em `entitlements.ts`), a tela mostra "sob consulta" e o histórico
+  registra a clínica com o valor "a combinar".
+
+O histórico (`account_billing_events`) é só de acréscimo: nem o papel da aplicação nem o dono alteram ou apagam
+linhas. Contas que já estavam ativas antes desta versão ganham o primeiro ciclo a partir da data da atualização.
 
 O Modelo 3D faz parte do plano Max. Para liberar a uma conta do Simples (por exemplo, quem já usava antes da
 mudança): `UPDATE accounts SET feature_overrides = feature_overrides || '{"model3d": true}' WHERE id = '<id-da-conta>';`
