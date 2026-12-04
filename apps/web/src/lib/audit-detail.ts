@@ -1,4 +1,4 @@
-import { ACTION_LABEL, CANCEL_REASON_LABEL, formatDateTime, ROLE_LABEL } from './format';
+import { ACTION_LABEL, CANCEL_REASON_LABEL, formatDateTime, roleLabel } from './format';
 
 /**
  * Regras de detalhamento da Auditoria: transforma um evento (ação + metadados gravados pela API) numa frase
@@ -108,7 +108,7 @@ const DESCRIBE: Record<string, Describe> = {
     const changed: string[] = Array.isArray(_e.metadata?.changed) ? _e.metadata!.changed : [];
     return { sentence: `${who} alterou os dados do consultório.`, lines: changed.length ? [['Campos alterados', list(changed.map((c) => CLINIC_FIELD[c] ?? c))]] : [] };
   },
-  'invitation.create': (e, who) => ({ sentence: `${who} convidou uma pessoa para a equipe como ${ROLE_LABEL[e.metadata?.role] ?? 'membro'}.`, lines: [] }),
+  'invitation.create': (e, who) => ({ sentence: `${who} convidou uma pessoa para a equipe como ${e.metadata?.role ? roleLabel(e.metadata.role) : 'membro'}.`, lines: [] }),
   'record.export_bulk': (e, who) => ({
     sentence: `${who} exportou ${e.metadata?.count ?? 'vários'} prontuários de uma vez.`,
     lines: [['Pacientes incluídos', ({ all: 'todos', active: 'ativos', inactive: 'inativos' } as Record<string, string>)[e.metadata?.status] ?? '—']],
@@ -146,17 +146,40 @@ const DESCRIBE: Record<string, Describe> = {
   }),
 };
 
-for (const [prefix, verb] of [['membership.role_changed', 'alterou o papel de um usuário'], ['membership.active_changed', 'ativou ou desativou um usuário'], ['membership.permissions_changed', 'alterou permissões de um usuário']] as const) {
+for (const [prefix, verb] of [
+  ['membership.granted', 'liberou o acesso de uma pessoa a esta clínica'],
+  ['membership.role_changed', 'alterou a função de um usuário'],
+  ['membership.active_changed', 'ativou ou desativou um usuário'],
+  ['membership.permissions_changed', 'alterou permissões de um usuário'],
+] as const) {
   DESCRIBE[prefix] = (e, who) => {
     const m = e.metadata ?? {};
     const lines: [string, string][] = [];
+    if (m.after && !m.before) lines.push(['Função', roleLabel(m.after.role)]);
     if (m.before && m.after) {
-      if (m.before.role !== m.after.role) lines.push(['Papel', `${ROLE_LABEL[m.before.role] ?? m.before.role} → ${ROLE_LABEL[m.after.role] ?? m.after.role}`]);
+      if (m.before.role !== m.after.role) lines.push(['Função', `${roleLabel(m.before.role)} → ${roleLabel(m.after.role)}`]);
       if (m.before.active !== m.after.active) lines.push(['Acesso', m.after.active ? 'reativado' : 'desativado']);
     }
+    if (m.via === 'workspace') lines.push(['Onde', 'Workspace da conta']);
     return { sentence: `${who} ${verb}.`, lines };
   };
 }
+
+// Eventos da conta: aparecem na auditoria de cada clínica dela (quem ganha ou perde poder sobre a clínica).
+DESCRIBE['clinic.created'] = (_e, who) => ({ sentence: `${who} criou esta clínica na conta.`, lines: [] });
+DESCRIBE['account.master_added'] = (_e, who) => ({
+  sentence: `${who} tornou uma pessoa Master da conta: ela passa a administrar todas as clínicas da conta.`, lines: [],
+});
+DESCRIBE['account.master_removed'] = (_e, who) => ({
+  sentence: `${who} tirou de uma pessoa a condição de Master da conta. A função dela nas clínicas não mudou.`, lines: [],
+});
+DESCRIBE['account.owner_transferred'] = (_e, who) => ({
+  sentence: `${who} transferiu a responsabilidade pela assinatura para outro Master, confirmando com a senha.`, lines: [],
+});
+DESCRIBE['account.owner_transferred_cli'] = (e) => ({
+  sentence: 'O suporte do Fichaclin trocou o responsável pela assinatura, com base em documentação.',
+  lines: e.metadata?.reason ? [['Documento', String(e.metadata.reason)]] : [],
+});
 
 export function describeAuditEvent(e: AuditEvent): AuditDetail {
   const who = e.userName ?? 'O sistema';

@@ -81,7 +81,7 @@ próximo uso; depois de algumas semanas, remova a antiga.
 ## 4. Primeiro acesso
 
 O cliente cria a conta pela própria tela de entrada ("Comece o teste grátis de 7 dias"); a equipe do
-consultório entra por **convite** (Configurações · Usuários e papéis). Ninguém define senha de outra pessoa.
+consultório entra por **convite** (Workspace · Usuários e acessos). Ninguém define senha de outra pessoa.
 
 **Antes de abrir o cadastro**, publique os Termos de Uso e a Política de Privacidade revisados pelo advogado
 (tabela `legal_documents`, uma linha por versão) — REQ-34. Sem eles, o cadastro responde "indisponível".
@@ -89,8 +89,9 @@ consultório entra por **convite** (Configurações · Usuários e papéis). Nin
 Os CLIs de operação rodam no container de migração (é ele que tem a credencial do dono; a `api` não tem):
 
 ```bash
-# acesso de operação a UM consultório (a senha é pedida no terminal)
-docker compose run --rm migrate node apps/api/dist/cli/create-user.js --email voce@exemplo.com --name "Seu Nome" --clinic <id-do-consultório>
+# acesso de operação a UM consultório (a senha é pedida no terminal): função de atendimento (--role dentist|reception),
+# Master da conta daquele consultório (--master), ou as duas coisas
+docker compose run --rm migrate node apps/api/dist/cli/create-user.js --email voce@exemplo.com --name "Seu Nome" --clinic <id-do-consultório> --master
 # link de redefinição de senha para entregar ao próprio usuário, por canal verificado (válido 24 h, uso único)
 docker compose run --rm migrate node apps/api/dist/cli/reset-link.js --email pessoa@exemplo.com
 ```
@@ -99,6 +100,19 @@ Enquanto não houver provedor de e-mail transacional, a recuperação de senha �
 **depois de confirmar a identidade** pelo contato já cadastrado no consultório.
 
 **Nunca** rode o seed de desenvolvimento em produção: ele é bloqueado com `NODE_ENV=production`.
+
+**Master e responsável pela assinatura.** Quem contrata é o Master responsável pela assinatura da conta e nunca
+deixa de ser Master. Ele mesmo torna outras pessoas Master e transfere a responsabilidade para outro Master, pelo
+Workspace, confirmando com a senha. Só quando o responsável **não pode** fazer a transferência (saiu da sociedade,
+vendeu a clínica, faleceu) o suporte troca o responsável, **depois de receber e arquivar o documento** que comprova
+o direito de quem assume (contrato social, procuração, alvará):
+
+```bash
+docker compose run --rm migrate node apps/api/dist/cli/account-transfer.js --account <id-da-conta> --email novo.responsavel@exemplo.com --reason "Contrato social de 01/12/2026, chamado 123"
+```
+
+A troca fica na auditoria de cada clínica da conta (com o documento citado em `--reason`) e na atividade das
+duas pessoas. O responsável anterior continua Master comum; o novo decide se o mantém.
 
 **Fim do teste grátis.** A API trata o teste vencido como somente leitura na hora e, a cada 15 minutos, grava a
 mudança (`suspended`, motivo `trial_expired`) com auditoria.

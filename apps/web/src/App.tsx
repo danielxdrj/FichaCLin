@@ -1,6 +1,8 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useSession } from './lib/session';
+import { lastArea } from './lib/area';
 import { Layout } from './components/Layout';
+import { WorkspaceLayout } from './components/WorkspaceLayout';
 import { Button } from './components/ui';
 import { LoginPage } from './pages/Login';
 import { SignupPage } from './pages/Signup';
@@ -18,10 +20,17 @@ import { SettingsPage } from './pages/Settings';
 import { SupportPage } from './pages/Support';
 import { AgendaPage } from './pages/Agenda';
 import { AuditPage } from './pages/Audit';
+import { WorkspaceOverviewPage } from './pages/workspace/Overview';
+import { WorkspacePeoplePage } from './pages/workspace/People';
+import { WorkspaceMastersPage } from './pages/workspace/Masters';
+import { WorkspaceAccountPage } from './pages/workspace/Account';
 
 /**
- * Sequência de entrada: login → 2FA (REQ-24) → aceite de Termos/Política (REQ-03)
- * → seletor de consultório (REQ-26) → aplicação.
+ * Sequência de entrada: login → 2FA (REQ-24) → aceite de Termos/Política (REQ-03) → área.
+ * - Quem é Master de uma conta vai para o WORKSPACE (gestão). Se atende em alguma clínica, alterna com o
+ *   SISTEMA pelo controle "Workspace | Sistema", e o navegador lembra onde estava por último.
+ * - Quem não é Master vai para o Sistema: direto, com um consultório; pelo seletor (REQ-26), com vários.
+ * O redirecionamento é só conveniência: quem garante o acesso é a API, em cada chamada.
  * Links recebidos por e-mail ou do suporte (convite, redefinição de senha) funcionam em qualquer ponto.
  */
 export function App() {
@@ -63,7 +72,25 @@ export function App() {
       </Routes>
     );
   }
-  if (!me.current) return <ClinicPickerPage />;
+  const master = me.masterOf.length > 0;
+  if (master && (pathname === '/workspace' || pathname.startsWith('/workspace/'))) {
+    return (
+      <Routes>
+        <Route path="/workspace" element={<WorkspaceLayout />}>
+          <Route index element={<WorkspaceOverviewPage />} />
+          <Route path="pessoas" element={<WorkspacePeoplePage />} />
+          <Route path="masters" element={<WorkspaceMastersPage />} />
+          <Route path="conta/:tab?" element={<WorkspaceAccountPage />} />
+          <Route path="*" element={<Navigate to="/workspace" replace />} />
+        </Route>
+      </Routes>
+    );
+  }
+  if (!me.current) {
+    // Master entra pelo Workspace; volta direto ao Sistema só se estava nele por último e atende em alguma clínica.
+    if (master && !(lastArea() === 'sistema' && me.clinics.length > 0)) return <Navigate to="/workspace" replace />;
+    return <ClinicPickerPage />;
+  }
 
   return (
     <Routes>
@@ -80,7 +107,8 @@ export function App() {
         <Route path="/auditoria" element={<AuditPage />} />
         <Route path="/configuracoes/:tab?" element={<SettingsPage />} />
         {/* Endereços antigos e de entrada continuam funcionando */}
-        <Route path="/usuarios" element={<Navigate to="/configuracoes/usuarios" replace />} />
+        <Route path="/usuarios" element={<Navigate to="/workspace/pessoas" replace />} />
+        <Route path="/configuracoes/usuarios" element={<Navigate to="/workspace/pessoas" replace />} />
         <Route path="/modelo-anamnese" element={<Navigate to="/configuracoes/anamnese" replace />} />
         <Route path="/configuracoes/suporte" element={<Navigate to="/suporte" replace />} />
         <Route path="/cadastro" element={<Navigate to="/" replace />} />

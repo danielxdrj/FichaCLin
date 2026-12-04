@@ -53,7 +53,7 @@ async function checkLinks(db: PoolClient, patientId?: string | null, professiona
   }
   if (professionalId) {
     const m = await db.query(
-      "SELECT 1 FROM memberships WHERE user_id = $1 AND clinic_id = app_clinic_id() AND active AND role IN ('owner', 'dentist')",
+      "SELECT 1 FROM memberships WHERE user_id = $1 AND clinic_id = app_clinic_id() AND active AND role = 'dentist'",
       [professionalId],
     );
     if (!m.rowCount) throw badRequest('Profissional não encontrado neste consultório');
@@ -126,7 +126,7 @@ export async function agendaRoutes(app: FastifyInstance) {
     tenant(req, async (db) => {
       const { rows } = await db.query(
         `SELECT u.id, u.name FROM memberships m JOIN users u ON u.id = m.user_id
-          WHERE m.clinic_id = $1 AND m.active AND m.role IN ('owner', 'dentist') ORDER BY u.name`,
+          WHERE m.clinic_id = $1 AND m.active AND m.role = 'dentist' ORDER BY u.name`,
         [auth(req).clinicId],
       );
       return { professionals: rows };

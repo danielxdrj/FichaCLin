@@ -185,9 +185,14 @@ export async function authRoutes(app: FastifyInstance) {
       if (!ok.rowCount) throw lockedError(await lockedUntil(user.id));
 
       // REQ-24 (D-01): a exigência é decidida aqui, no login, e fica fixa na sessão.
+      // Vale para os consultórios em que a pessoa atende e para os que ela administra como Master.
       const clinicRequires = await withTenant({ userId: user.id }, async (db) =>
         Boolean((await db.query(
-          'SELECT 1 FROM memberships m JOIN clinics c ON c.id = m.clinic_id WHERE m.user_id = $1 AND m.active AND c.require_mfa',
+          `SELECT 1 FROM clinics c
+            WHERE c.require_mfa
+              AND (app_is_master(c.account_id)
+                   OR EXISTS (SELECT 1 FROM memberships m WHERE m.clinic_id = c.id AND m.user_id = $1 AND m.active))
+            LIMIT 1`,
           [user.id],
         )).rowCount),
       );
@@ -220,6 +225,7 @@ export async function authRoutes(app: FastifyInstance) {
 
     const passwordHash = await hashPassword(body.password);
     const clinicId = randomUUID();
+    const attends = Boolean(body.cro);
     const userId = await withTenant({ clinicId }, async (db) => {
       const uid = (
         await db.query<{ id: string }>(
@@ -243,7 +249,9 @@ export async function authRoutes(app: FastifyInstance) {
         'INSERT INTO clinics (id, account_id, name, tech_lead_name, tech_lead_cro) VALUES ($1, $2, $3, $4, $5)',
         [clinicId, accountId, body.clinicName, body.name, body.cro || null],
       );
-      await db.query("INSERT INTO memberships (clinic_id, user_id, role) VALUES ($1, $2, 'owner')", [clinicId, uid]);
+      // Função no consultório: quem informou o CRO atende como dentista. Sem CRO, a pessoa é só Master
+      // (administra a conta pelo workspace) e define a própria função depois, se for atender.
+      if (attends) await db.query("INSERT INTO memberships (clinic_id, user_id, role) VALUES ($1, $2, 'dentist')", [clinicId, uid]);
       await db.query(
         'INSERT INTO anamnesis_templates (clinic_id, version, title, questions, created_by) VALUES ($1, 1, $2, $3, $4)',
         [clinicId, DEFAULT_ANAMNESIS.title, JSON.stringify(DEFAULT_ANAMNESIS.questions), uid],
@@ -255,10 +263,11 @@ export async function authRoutes(app: FastifyInstance) {
       return uid;
     });
     const sessionId = await startSession(reply, userId, req);
-    await updateSession(sessionId, { clinicId });
+    // Quem atende já entra no consultório; quem só administra começa pelo workspace.
+    if (attends) await updateSession(sessionId, { clinicId });
     await securityEvent(req, userId, 'account.created', { via: 'signup' });
     reply.code(201);
-    return { ok: true, trialDays: TRIAL_DAYS };
+    return { ok: true, trialDays: TRIAL_DAYS, attends };
   });
 
   app.post('/api/auth/logout', { preHandler: [requireSession] }, async (req, reply) => {
@@ -277,9 +286,18 @@ export async function authRoutes(app: FastifyInstance) {
       ? await withTenant({ userId: a.userId, clinicId: a.clinicId }, async (db) => {
           const clinics = (
             await db.query(
-              `SELECT c.id, c.name, a.billing_status AS "billingStatus", m.role, c.address->>'city' AS city
+              `SELECT c.id, c.name, c.account_id AS "accountId", a.billing_status AS "billingStatus", m.role, c.address->>'city' AS city
                  FROM memberships m JOIN clinics c ON c.id = m.clinic_id JOIN accounts a ON a.id = c.account_id
                 WHERE m.user_id = $1 AND m.active ORDER BY c.name`,
+              [a.userId],
+            )
+          ).rows;
+          // Contas que a pessoa administra (workspace). `responsible`: é quem responde pela assinatura.
+          const masterOf = (
+            await db.query(
+              `SELECT a.id AS "accountId", a.name, (a.owner_user_id = $1) AS responsible
+                 FROM account_masters m JOIN accounts a ON a.id = m.account_id
+                WHERE m.user_id = $1 AND m.revoked_at IS NULL ORDER BY a.created_at, a.id`,
               [a.userId],
             )
           ).rows;
@@ -292,9 +310,9 @@ export async function authRoutes(app: FastifyInstance) {
                 )
               ).rows[0] ?? null
             : null;
-          return { clinics, branding };
+          return { clinics, masterOf, branding };
         })
-      : { clinics: [], branding: null };
+      : { clinics: [], masterOf: [], branding: null };
     return {
       // Aparência pessoal: null enquanto a pessoa não escolher (a interface usa o padrão).
       user: { id: user.id, name: user.name, email: user.email, cro: user.cro, appearance: storedAppearance(user.appearance) },
@@ -306,9 +324,12 @@ export async function authRoutes(app: FastifyInstance) {
       },
       pendingLegal: mfaDone ? a.pendingLegal : [],
       clinics: data.clinics,
+      masterOf: data.masterOf,
       current: a.clinicId
         ? {
             clinicId: a.clinicId,
+            accountId: a.accountId,
+            master: a.master,
             role: a.role,
             permissions: a.permissions,
             billingStatus: a.billingStatus,
@@ -457,15 +478,25 @@ export async function authRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // REQ-26: só é possível entrar em consultório com vínculo ativo (RLS confirma).
+  // REQ-26: só é possível entrar em consultório com vínculo ativo (RLS confirma). Isso vale também para o Master:
+  // ele administra a clínica pelo workspace, mas só entra no atendimento se tiver função nela.
   app.post('/api/auth/select-clinic', { preHandler: [requireSession, requireMfa, requireTerms] }, async (req) => {
     const a = auth(req);
     const { clinicId } = z.object({ clinicId: z.string().uuid() }).parse(req.body);
-    const ok = await withTenant({ userId: a.userId }, async (db) => {
-      const r = await db.query('SELECT 1 FROM memberships WHERE user_id = $1 AND clinic_id = $2 AND active', [a.userId, clinicId]);
-      return r.rowCount === 1;
+    const access = await withTenant({ userId: a.userId }, async (db) => {
+      const r = await db.query<{ member: boolean; master: boolean }>(
+        `SELECT EXISTS (SELECT 1 FROM memberships WHERE user_id = $1 AND clinic_id = $2 AND active) AS member,
+                app_is_clinic_master($2) AS master`,
+        [a.userId, clinicId],
+      );
+      return r.rows[0];
     });
-    if (!ok) throw forbidden('Você não tem vínculo com este consultório');
+    if (!access.member) {
+      if (access.master) {
+        throw forbidden('Você administra esta clínica, mas ainda não tem função de atendimento nela. Defina a sua função em Usuários e acessos, no workspace.', 'NO_FUNCTION');
+      }
+      throw forbidden('Você não tem vínculo com este consultório');
+    }
     await updateSession(a.sessionId, { clinicId });
     await withTenant({ userId: a.userId, clinicId }, async (db) => {
       await db.query(

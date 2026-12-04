@@ -62,10 +62,11 @@ npm run dev:totp
 ```
 
 Para criar o **seu** acesso de operação, rode no terminal; a senha é pedida sem aparecer na tela. O consultório
-precisa ser informado (`--all-clinics` só funciona fora de produção):
+precisa ser informado (`--all-clinics` só funciona fora de produção). Com `--master` você administra a conta daquele
+consultório pelo Workspace; com `--role dentist|reception` você atende nele (dá para usar os dois):
 
 ```bash
-npm run user:create -- --email voce@exemplo.com --name "Seu Nome" --clinic <id-do-consultório>
+npm run user:create -- --email voce@exemplo.com --name "Seu Nome" --clinic <id-do-consultório> --master
 npm run user:reset-link -- --email pessoa@exemplo.com   # link de redefinição de senha (uso único, 24 h)
 ```
 
@@ -81,7 +82,7 @@ npm run demo:setup                                                   # migraçõ
 npm run dev:demo                                                     # API (banco de demonstração) + web
 ```
 
-Entre com `helena.prado@dev.fichaclin.test` (proprietária) ou `camila.souza@dev.fichaclin.test` (recepção);
+Entre com `helena.prado@dev.fichaclin.test` (Master da conta e dentista) ou `camila.souza@dev.fichaclin.test` (recepção);
 a senha está em `apps/api/src/db/seed.ts` e o código do 2FA sai com `npm run dev:totp`.
 
 O usuário de recepção não usa 2FA e não vê dados clínicos (REQ-22). O consultório

@@ -16,6 +16,8 @@ export interface Res {
 export interface Session {
   cookie: string;
   call: (method: Method, url: string, body?: unknown) => Promise<Res>;
+  /** Chamada do workspace: o Master age sobre uma clínica da conta pelo cabeçalho, sem entrar nela. */
+  manage: (clinicId: string, method: Method, url: string, body?: unknown) => Promise<Res>;
 }
 
 /** Utilitários de teste ligados a uma instância da API e a uma conexão com o papel dono (só para preparar dados). */
@@ -35,6 +37,8 @@ export function harness(getApp: () => FastifyInstance, getOwner: () => pg.Client
       cookie,
       call: async (method, url, body) =>
         parse(await getApp().inject({ method, url, headers: { cookie, 'x-fichaclin': '1' }, payload: body as any })),
+      manage: async (clinicId, method, url, body) =>
+        parse(await getApp().inject({ method, url, headers: { cookie, 'x-fichaclin': '1', 'x-fichaclin-clinic': clinicId }, payload: body as any })),
     };
   }
 
@@ -78,9 +82,12 @@ export function harness(getApp: () => FastifyInstance, getOwner: () => pg.Client
     return { token, session: s, clinicId: reg.body.clinicId as string };
   }
 
-  /** Cria um consultório novo pelo cadastro público (teste grátis) e devolve a sessão do dono. */
+  /**
+   * Contrata pelo cadastro público (teste grátis) e devolve a sessão de quem contratou: Master da conta e, por
+   * informar o CRO, dentista do consultório (já entra nele). Sem CRO a pessoa seria só Master (ver workspace.test.ts).
+   */
   async function signup(email: string, clinicName: string, password = 'senha-teste-123') {
-    const r = await anon('POST', '/api/auth/signup', { name: 'Dono Teste', email, password, clinicName, acceptTerms: true });
+    const r = await anon('POST', '/api/auth/signup', { name: 'Dono Teste', email, password, clinicName, cro: 'CRO-SP 99999', acceptTerms: true });
     expect(r.status).toBe(201);
     const s = session(String(r.headers['set-cookie']).split(';')[0]);
     const clinicId = (await s.call('GET', '/api/auth/me')).body.current.clinicId as string;

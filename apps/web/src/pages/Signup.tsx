@@ -39,7 +39,7 @@ export function TermsCheck({ checked, onChange }: { checked: boolean; onChange: 
   );
 }
 
-/** Cadastro do cliente: conta do dono + consultório com 7 dias grátis. */
+/** Cadastro de quem contrata: a pessoa vira Master (responsável pela assinatura) da conta, com a 1ª clínica e 7 dias grátis. */
 export function SignupPage() {
   usePageTitle('Criar conta');
   const { refresh } = useSession();
@@ -71,13 +71,13 @@ export function SignupPage() {
     <AuthFrame>
       <div className="intro">
         <h1>Comece o teste grátis</h1>
-        <p>7 dias com acesso completo, sem cartão. Você será o(a) proprietário(a) do consultório no Fichaclin.</p>
+        <p>7 dias com acesso completo, sem cartão. Você será o Master da conta: quem administra as clínicas e responde pela assinatura.</p>
       </div>
       <form className="stack" onSubmit={submit}>
         <Field label="Seu nome completo"><Input value={form.name} onChange={(e) => set('name', e.target.value)} autoComplete="name" required autoFocus /></Field>
         <Field label="E-mail profissional"><Input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} autoComplete="username" required /></Field>
         <Field label="Nome do consultório"><Input value={form.clinicName} onChange={(e) => set('clinicName', e.target.value)} autoComplete="organization" required /></Field>
-        <Field label="CRO (se você atende)" hint="Aparece nos registros clínicos que você assinar. Dá para incluir depois em Minha conta.">
+        <Field label="CRO (se você atende)" hint="Com o CRO você já entra atendendo como dentista. Sem ele, você administra a conta e pode definir a sua função depois.">
           <Input value={form.cro} onChange={(e) => set('cro', e.target.value)} placeholder="CRO-SP 12345" />
         </Field>
         <Field label="Senha" hint="Pelo menos 10 caracteres, com letras e números.">

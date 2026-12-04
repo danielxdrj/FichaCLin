@@ -34,8 +34,17 @@ export function maskCpf(cpf: string | null | undefined): string {
   return digits.length >= 2 ? `•••.•••.•••-${digits.slice(-2)}` : '—';
 }
 
-/** Rótulos de apresentação. Os identificadores internos (owner, dentist, reception) não mudam. */
-export const ROLE_LABEL: Record<string, string> = { owner: 'Proprietário(a)', dentist: 'Dentista', reception: 'Recepção' };
+/**
+ * Função no consultório (identificadores da API: domain/permissions.ts). Quem administra a conta é "Master",
+ * um nível da conta, independente da função.
+ */
+export const ROLE_LABEL: Record<string, string> = { dentist: 'Dentista', reception: 'Recepção' };
+
+/** Rótulo da função, incluindo o papel antigo "proprietário" que ainda aparece em registros da auditoria. */
+export function roleLabel(role: string | null | undefined): string {
+  if (!role) return 'Sem função';
+  return ROLE_LABEL[role] ?? (role === 'owner' ? 'Proprietário(a)' : role);
+}
 
 /** Planos da conta (mesmas chaves da API: domain/entitlements.ts). */
 export const PLAN_LABEL: Record<string, string> = { simples: 'Simples', max: 'Max' };
@@ -69,7 +78,8 @@ export const ACTION_LABEL: Record<string, string> = {
   'record.export': 'Exportou o prontuário',
   'record.export_bulk': 'Exportou prontuários em lote',
   'membership.create': 'Adicionou usuário',
-  'membership.role_changed': 'Alterou papel',
+  'membership.granted': 'Liberou acesso a esta clínica',
+  'membership.role_changed': 'Alterou função',
   'membership.permissions_changed': 'Alterou permissões',
   'membership.active_changed': 'Ativou/desativou usuário',
   'clinic.update': 'Alterou dados do consultório',
@@ -90,6 +100,12 @@ export const ACTION_LABEL: Record<string, string> = {
   'invitation.accept': 'Aceitou convite e entrou na equipe',
   'invitation.revoke': 'Cancelou convite',
   'membership.cli': 'Vínculo criado pela operação do Fichaclin',
+  'clinic.created': 'Criou a clínica na conta',
+  'account.master_added': 'Tornou uma pessoa Master da conta',
+  'account.master_removed': 'Tirou a condição de Master',
+  'account.master_cli': 'Master definido pela operação do Fichaclin',
+  'account.owner_transferred': 'Transferiu a responsabilidade pela assinatura',
+  'account.owner_transferred_cli': 'Responsável pela assinatura trocado pelo suporte',
   'clinic.branding': 'Alterou a cor do consultório',
   'clinic.logo': 'Enviou logotipo do consultório',
   'clinic.logo_removed': 'Removeu o logotipo',
@@ -127,6 +143,11 @@ export const SECURITY_EVENT_LABEL: Record<string, string> = {
   'profile.updated': 'Alterou nome ou CRO',
   'sessions.revoked': 'Encerrou as outras sessões',
   'account.created': 'Criou a conta',
+  'account.master_granted': 'Passou a ser Master de uma conta',
+  'account.master_revoked': 'Deixou de ser Master de uma conta',
+  'account.transferred_in': 'Passou a responder pela assinatura de uma conta',
+  'account.transferred_out': 'Deixou de responder pela assinatura de uma conta',
+  'account.transfer_denied': 'Senha incorreta ao transferir a assinatura',
   'invitation.accepted': 'Aceitou convite de consultório',
 };
 

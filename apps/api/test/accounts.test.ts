@@ -68,7 +68,7 @@ describe('Contratação cria a conta', () => {
     const uid = await userId('duas.clinicas@dev.fichaclin.test');
     const account = await accountOf(clinicId);
     const second = (await owner.query("INSERT INTO clinics (account_id, name) VALUES ($1, 'Unidade Dois') RETURNING id", [account.id])).rows[0].id;
-    await owner.query("INSERT INTO memberships (clinic_id, user_id, role) VALUES ($1, $2, 'owner')", [second, uid]);
+    await owner.query("INSERT INTO memberships (clinic_id, user_id, role) VALUES ($1, $2, 'dentist')", [second, uid]);
     await owner.query("UPDATE accounts SET plan = 'max' WHERE id = $1", [account.id]);
     expect((await session.call('POST', '/api/auth/select-clinic', { clinicId: second })).status).toBe(200);
     const inSecond = (await session.call('GET', '/api/auth/me')).body.current;
@@ -164,6 +164,7 @@ describe('Migração dos consultórios existentes para contas', () => {
       const user = async (email: string) =>
         (await db.query("INSERT INTO users (email, name, password_hash) VALUES ($1, $1, 'x') RETURNING id", [email])).rows[0].id as string;
       const [u1, u2, u3] = [await user('u1@exemplo.test'), await user('u2@exemplo.test'), await user('u3@exemplo.test')];
+      await db.query("UPDATE users SET cro = 'CRO-SP 1' WHERE id = $1", [u1]); // u1 atende; u2 e u3 não têm CRO
       const clinic = async (name: string, cols: string, vals: string) =>
         (await db.query(`INSERT INTO clinics (name, ${cols}) VALUES ($1, ${vals}) RETURNING id`, [name])).rows[0].id as string;
       const x = await clinic('X', 'billing_status, plan, feature_overrides', `'active', 'master', '{"maxUsers": 5}'`);
@@ -194,6 +195,15 @@ describe('Migração dos consultórios existentes para contas', () => {
       expect(new Date(ay.trial_ends_at).toISOString()).toBe('2030-01-01T12:00:00.000Z');
       // Proprietário ativo tem preferência sobre o desativado, que não vira Master.
       expect(await acc(z)).toMatchObject({ owner_user_id: u3, billing_status: 'suspended', plan: 'simples', suspension_reason: 'trial_expired', masters: [u3] });
+      // Migração 016: o papel "proprietário" some do consultório. Com CRO vira dentista; sem CRO vira recepção
+      // mantendo o acesso de atendimento que tinha. A gestão passa a vir de ser Master.
+      const roles = (await db.query('SELECT user_id, role, permissions FROM memberships WHERE clinic_id = $1 ORDER BY created_at', [x])).rows;
+      expect(roles).toEqual([
+        { user_id: u3, role: 'reception', permissions: null },
+        { user_id: u1, role: 'dentist', permissions: null },
+        { user_id: u2, role: 'reception', permissions: ['patients:read', 'patients:write', 'clinical:read', 'clinical:write', 'anamnesis:template', 'export'] },
+      ]);
+      expect((await db.query("SELECT count(*)::int AS n FROM memberships WHERE role = 'owner'")).rows[0].n).toBe(0);
       const cols = (await db.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'clinics'")).rows.map((r) => r.column_name);
       expect(cols).toContain('account_id');
       for (const gone of ['billing_status', 'plan', 'trial_ends_at', 'suspension_reason', 'suspended_at', 'feature_overrides']) {

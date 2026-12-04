@@ -1,0 +1,407 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { PoolClient } from 'pg';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { getPool } from '../db/pool.js';
+import { withTenant } from '../db/tenant.js';
+import { auth, authed, type BillingStatus } from '../http/context.js';
+import { badRequest, conflict, forbidden, HttpError, notFound, unauthorized } from '../http/errors.js';
+import { effectivePermissions, GRANTABLE, ROLE_DEFAULTS, ROLES, type Permission, type Role } from '../domain/permissions.js';
+import { entitlements } from '../domain/entitlements.js';
+import { DEFAULT_ANAMNESIS } from '../domain/anamnesis-default.js';
+import { audit } from '../services/audit.js';
+import { verifyPassword } from '../services/password.js';
+import { securityEvent } from '../services/session.js';
+import { rateLimit, RULES } from '../services/rate-limit.js';
+import { lockedError, passwordInput, registerFailure } from './auth.js';
+
+/**
+ * Workspace do Master: a gestão da CONTA, fora de qualquer consultório.
+ *
+ * - Só o Master da conta chega aqui. Para qualquer outra pessoa a conta "não existe" (404): a resposta não
+ *   revela nem que o id é de uma conta de verdade.
+ * - Estas rotas cuidam do que é da conta inteira: clínicas, pessoas e o acesso de cada uma por clínica, e os
+ *   Masters. O que é de UMA clínica (convites, dados da clínica, automações, auditoria) continua nas rotas de
+ *   sempre; o workspace as chama com o cabeçalho `x-fichaclin-clinic` (ver http/context.ts).
+ * - Nada aqui lê dado de paciente.
+ * - Eventos da conta (Master adicionado ou removido, troca de responsável, clínica criada) ficam na trilha de
+ *   auditoria de CADA clínica da conta: quem ganha ou perde poder sobre a clínica aparece na auditoria dela.
+ */
+
+interface AccountCtx {
+  id: string;
+  name: string;
+  ownerUserId: string;
+  /** Quem está chamando é o responsável pela assinatura. */
+  responsible: boolean;
+  billingStatus: BillingStatus;
+  suspensionReason: string | null;
+  trialEndsAt: string | null;
+  trialDaysLeft: number | null;
+  plan: string | null;
+  maxUsers: number | null;
+  /** Conta em teste vigente ou ativa (REQ-32): suspensa não cria nem amplia acessos. */
+  writable: boolean;
+}
+
+interface AccountRow {
+  id: string;
+  name: string;
+  owner_user_id: string;
+  billing_status: BillingStatus;
+  suspension_reason: string | null;
+  trial_ends_at: Date | null;
+  plan: string | null;
+  feature_overrides: unknown;
+  trial_expired: boolean;
+  trial_days_left: number | null;
+}
+
+async function loadAccount(db: PoolClient, req: FastifyRequest): Promise<AccountCtx> {
+  const { accountId } = z.object({ accountId: z.string().uuid() }).parse(req.params);
+  const { rows } = await db.query<AccountRow>(
+    `SELECT a.id, a.name, a.owner_user_id, a.billing_status, a.suspension_reason, a.trial_ends_at, a.plan, a.feature_overrides,
+            (a.billing_status = 'trial' AND a.trial_ends_at IS NOT NULL AND a.trial_ends_at <= now()) AS trial_expired,
+            CASE WHEN a.billing_status = 'trial' AND a.trial_ends_at IS NOT NULL
+                 THEN greatest(0, ceil(extract(epoch FROM a.trial_ends_at - now()) / 86400))::int END AS trial_days_left
+       FROM accounts a WHERE a.id = $1 AND app_is_master(a.id)`,
+    [accountId],
+  );
+  const r = rows[0];
+  if (!r) throw notFound('Conta não encontrada');
+  const status: BillingStatus = r.trial_expired ? 'suspended' : r.billing_status;
+  return {
+    id: r.id,
+    name: r.name,
+    ownerUserId: r.owner_user_id,
+    responsible: r.owner_user_id === auth(req).userId,
+    billingStatus: status,
+    suspensionReason: r.trial_expired ? 'trial_expired' : r.suspension_reason,
+    trialEndsAt: r.trial_ends_at ? new Date(r.trial_ends_at).toISOString() : null,
+    trialDaysLeft: r.trial_expired ? null : r.trial_days_left,
+    plan: r.plan,
+    maxUsers: entitlements({ status, plan: r.plan, overrides: r.feature_overrides }).limits.maxUsers,
+    writable: status === 'trial' || status === 'active',
+  };
+}
+
+/** Roda `fn` em nome da pessoa (sem consultório), já com a conta carregada e a condição de Master conferida. */
+function inAccount<T>(req: FastifyRequest, fn: (db: PoolClient, account: AccountCtx) => Promise<T>): Promise<T> {
+  return withTenant({ userId: auth(req).userId }, async (db) => fn(db, await loadAccount(db, req)));
+}
+
+function assertWritable(account: AccountCtx) {
+  if (account.writable) return;
+  if (account.suspensionReason === 'trial_expired') {
+    throw new HttpError(402, 'TRIAL_EXPIRED', 'O período de teste terminou. Para continuar, é preciso assinar.');
+  }
+  throw new HttpError(402, 'CLINIC_SUSPENDED', 'Conta suspensa: somente leitura e exportação.');
+}
+
+async function clinicIds(db: PoolClient, accountId: string): Promise<string[]> {
+  return (await db.query<{ id: string }>('SELECT id FROM clinics WHERE account_id = $1 ORDER BY created_at, id', [accountId])).rows.map((r) => r.id);
+}
+
+/**
+ * Registra um evento da conta na auditoria de cada clínica dela. A lista de clínicas é lida ANTES da mudança
+ * (quem acabou de deixar de ser Master já não enxerga as clínicas).
+ */
+async function auditAccount(
+  db: PoolClient, req: FastifyRequest, clinics: string[], accountId: string, action: string, metadata: Record<string, unknown>,
+) {
+  for (const clinicId of clinics) {
+    await db.query("SELECT set_config('app.clinic_id', $1, true)", [clinicId]);
+    await audit(db, { clinicId, userId: auth(req).userId, action, entity: 'account', entityId: accountId, metadata, ip: req.ip });
+  }
+}
+
+const byUser = (req: FastifyRequest) => req.auth?.userId ?? null;
+const grantable = z.enum(GRANTABLE as unknown as [Permission, ...Permission[]]);
+
+export async function workspaceRoutes(app: FastifyInstance) {
+  // Visão geral: situação da conta, clínicas e Masters.
+  app.get('/api/workspace/accounts/:accountId', { preHandler: authed }, async (req) =>
+    inAccount(req, async (db, account) => {
+      const me = auth(req).userId;
+      const clinics = (
+        await db.query(
+          `SELECT c.id, c.name, c.address->>'city' AS city, c.require_mfa AS "requireMfa", c.created_at AS "createdAt",
+                  (SELECT count(*)::int FROM memberships m WHERE m.clinic_id = c.id AND m.active) AS "activePeople",
+                  (SELECT count(*)::int FROM clinic_invitations i
+                    WHERE i.clinic_id = c.id AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()) AS "pendingInvitations",
+                  (SELECT m.role FROM memberships m WHERE m.clinic_id = c.id AND m.user_id = $2 AND m.active) AS "myRole"
+             FROM clinics c WHERE c.account_id = $1 ORDER BY c.created_at, c.id`,
+          [account.id, me],
+        )
+      ).rows;
+      const masters = (
+        await db.query(
+          `SELECT u.id AS "userId", u.name, u.email, u.totp_enabled AS "mfaEnabled", m.created_at AS since,
+                  (u.id = $2) AS responsible
+             FROM account_masters m JOIN users u ON u.id = m.user_id
+            WHERE m.account_id = $1 AND m.revoked_at IS NULL
+            ORDER BY (u.id = $2) DESC, u.name`,
+          [account.id, account.ownerUserId],
+        )
+      ).rows;
+      return {
+        account: {
+          id: account.id, name: account.name, plan: account.plan, billingStatus: account.billingStatus,
+          suspensionReason: account.suspensionReason, trialEndsAt: account.trialEndsAt, trialDaysLeft: account.trialDaysLeft,
+          responsible: account.responsible, writable: account.writable,
+        },
+        clinics,
+        masters,
+      };
+    }),
+  );
+
+  // Nova clínica na conta. Durante o teste grátis a conta tem uma clínica; a segunda exige assinatura ativa.
+  app.post('/api/workspace/accounts/:accountId/clinics', { preHandler: authed }, async (req, reply) => {
+    const body = z.object({ name: z.string().trim().min(2, 'Informe o nome da clínica').max(120) }).parse(req.body);
+    const id = await inAccount(req, async (db, account) => {
+      assertWritable(account);
+      const existing = await clinicIds(db, account.id);
+      if (existing.length >= 1 && account.billingStatus !== 'active') {
+        throw new HttpError(402, 'SUBSCRIPTION_REQUIRED', 'Durante o teste grátis a conta tem uma clínica. Para adicionar outra, é preciso assinar.');
+      }
+      const clinicId = randomUUID();
+      await db.query("SELECT set_config('app.clinic_id', $1, true)", [clinicId]);
+      await db.query('INSERT INTO clinics (id, account_id, name) VALUES ($1, $2, $3)', [clinicId, account.id, body.name]);
+      await db.query(
+        'INSERT INTO anamnesis_templates (clinic_id, version, title, questions, created_by) VALUES ($1, 1, $2, $3, $4)',
+        [clinicId, DEFAULT_ANAMNESIS.title, JSON.stringify(DEFAULT_ANAMNESIS.questions), auth(req).userId],
+      );
+      await audit(db, {
+        clinicId, userId: auth(req).userId, action: 'clinic.created', entity: 'clinic', entityId: clinicId,
+        metadata: { accountId: account.id }, ip: req.ip,
+      });
+      return clinicId;
+    });
+    reply.code(201);
+    return { id };
+  });
+
+  // Pessoas da conta e o acesso de cada uma por clínica (função e áreas), mais os convites em aberto.
+  app.get('/api/workspace/accounts/:accountId/people', { preHandler: authed }, async (req) =>
+    inAccount(req, async (db, account) => {
+      const clinics = (
+        await db.query<{ id: string; name: string }>('SELECT id, name FROM clinics WHERE account_id = $1 ORDER BY created_at, id', [account.id])
+      ).rows;
+      const rows = (
+        await db.query<{
+          user_id: string; name: string; email: string; cro: string | null; mfa: boolean;
+          membership_id: string | null; clinic_id: string | null; role: Role | null; permissions: string[] | null; active: boolean | null;
+          master: boolean;
+        }>(
+          `WITH people AS (
+             SELECT m.user_id FROM memberships m JOIN clinics c ON c.id = m.clinic_id WHERE c.account_id = $1
+             UNION
+             SELECT am.user_id FROM account_masters am WHERE am.account_id = $1 AND am.revoked_at IS NULL
+           )
+           SELECT u.id AS user_id, u.name, u.email, u.cro, u.totp_enabled AS mfa,
+                  m.id AS membership_id, m.clinic_id, m.role, m.permissions, m.active,
+                  EXISTS (SELECT 1 FROM account_masters am
+                           WHERE am.account_id = $1 AND am.user_id = u.id AND am.revoked_at IS NULL) AS master
+             FROM people p JOIN users u ON u.id = p.user_id
+             LEFT JOIN (memberships m JOIN clinics c ON c.id = m.clinic_id AND c.account_id = $1) ON m.user_id = u.id
+            ORDER BY u.name, u.id`,
+          [account.id],
+        )
+      ).rows;
+      const people = new Map<string, any>();
+      for (const r of rows) {
+        if (!people.has(r.user_id)) {
+          people.set(r.user_id, {
+            userId: r.user_id, name: r.name, email: r.email, cro: r.cro, mfaEnabled: r.mfa,
+            master: r.master, responsible: r.user_id === account.ownerUserId, access: [],
+          });
+        }
+        if (r.membership_id && r.role) {
+          people.get(r.user_id).access.push({
+            clinicId: r.clinic_id, membershipId: r.membership_id, role: r.role, active: r.active,
+            permissions: r.permissions, effectivePermissions: effectivePermissions(r.role, r.permissions),
+          });
+        }
+      }
+      const invitations = (
+        await db.query(
+          `SELECT i.id, i.clinic_id AS "clinicId", i.email, i.role, i.name, i.created_at AS "createdAt", i.expires_at AS "expiresAt"
+             FROM clinic_invitations i JOIN clinics c ON c.id = i.clinic_id
+            WHERE c.account_id = $1 AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()
+            ORDER BY i.created_at DESC`,
+          [account.id],
+        )
+      ).rows;
+      return {
+        clinics,
+        people: [...people.values()],
+        invitations,
+        catalog: { roles: ROLES, permissions: GRANTABLE, roleDefaults: ROLE_DEFAULTS },
+        limits: { maxUsers: account.maxUsers },
+      };
+    }),
+  );
+
+  /**
+   * Define o acesso de UMA pessoa a UMA clínica da conta: função, áreas (permissões) e se está ativo.
+   * Vale para quem já faz parte da conta (aceitou um convite para alguma clínica dela, ou é Master): liberar
+   * outra clínica da mesma conta não pede novo convite. Gente nova entra sempre por convite.
+   */
+  app.put('/api/workspace/accounts/:accountId/people/:userId/clinics/:clinicId', { preHandler: authed }, async (req) => {
+    const { userId, clinicId } = z.object({ userId: z.string().uuid(), clinicId: z.string().uuid() }).parse(req.params);
+    const body = z
+      .object({
+        role: z.enum(ROLES),
+        permissions: z.array(grantable).max(GRANTABLE.length).nullable().default(null),
+        active: z.boolean().default(true),
+      })
+      .parse(req.body);
+    return inAccount(req, async (db, account) => {
+      const target = (
+        await db.query<{ cro: string | null; in_account: boolean; clinic_ok: boolean }>(
+          `SELECT u.cro,
+                  (EXISTS (SELECT 1 FROM memberships m JOIN clinics c ON c.id = m.clinic_id WHERE c.account_id = $1 AND m.user_id = u.id)
+                   OR EXISTS (SELECT 1 FROM account_masters am WHERE am.account_id = $1 AND am.user_id = u.id AND am.revoked_at IS NULL)) AS in_account,
+                  EXISTS (SELECT 1 FROM clinics c WHERE c.id = $3 AND c.account_id = $1) AS clinic_ok
+             FROM users u WHERE u.id = $2`,
+          [account.id, userId, clinicId],
+        )
+      ).rows[0];
+      if (!target?.clinic_ok) throw notFound('Clínica não encontrada nesta conta');
+      if (!target.in_account) throw notFound('Esta pessoa ainda não faz parte da conta. Envie um convite.');
+      if (body.role === 'dentist' && !target.cro) {
+        throw badRequest('Para ser dentista, a pessoa precisa informar o CRO em Minha conta (REQ-19)');
+      }
+      // Daqui em diante a transação age dentro da clínica (as políticas de vínculo e de auditoria são por clínica).
+      await db.query("SELECT set_config('app.clinic_id', $1, true)", [clinicId]);
+      const before = (
+        await db.query<{ id: string; role: Role; permissions: string[] | null; active: boolean }>(
+          'SELECT id, role, permissions, active FROM memberships WHERE clinic_id = $1 AND user_id = $2',
+          [clinicId, userId],
+        )
+      ).rows[0];
+      const gaining = body.active && !before?.active;
+      // Tirar acesso é sempre possível (segurança não depende de pagamento); dar acesso exige conta em dia.
+      if (body.active) assertWritable(account);
+      if (gaining && account.maxUsers !== null) {
+        const used = (
+          await db.query<{ n: number }>(
+            `SELECT ((SELECT count(*) FROM memberships WHERE clinic_id = $1 AND active)
+                   + (SELECT count(*) FROM clinic_invitations
+                       WHERE clinic_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()))::int AS n`,
+            [clinicId],
+          )
+        ).rows[0].n;
+        if (used >= account.maxUsers) {
+          throw new HttpError(403, 'PLAN_LIMIT', `O plano permite até ${account.maxUsers} usuários por clínica. Fale com o suporte.`);
+        }
+      }
+      // Lista igual ao padrão da função é guardada como "padrão" (NULL): acompanha mudanças futuras do padrão.
+      const defaults = ROLE_DEFAULTS[body.role];
+      const custom = body.permissions && !(body.permissions.length === defaults.length && defaults.every((p) => body.permissions!.includes(p)))
+        ? GRANTABLE.filter((p) => body.permissions!.includes(p))
+        : null;
+      const after = { role: body.role, permissions: custom, active: body.active };
+      const id = (
+        await db.query<{ id: string }>(
+          `INSERT INTO memberships (clinic_id, user_id, role, permissions, active) VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (clinic_id, user_id) DO UPDATE SET role = EXCLUDED.role, permissions = EXCLUDED.permissions, active = EXCLUDED.active
+           RETURNING id`,
+          [clinicId, userId, after.role, after.permissions, after.active],
+        )
+      ).rows[0].id;
+      const action = !before ? 'membership.granted'
+        : before.role !== after.role ? 'membership.role_changed'
+        : before.active !== after.active ? 'membership.active_changed'
+        : 'membership.permissions_changed';
+      await audit(db, {
+        clinicId, userId: auth(req).userId, action, entity: 'membership', entityId: id, ip: req.ip,
+        metadata: { before: before ? { role: before.role, permissions: before.permissions, active: before.active } : null, after, via: 'workspace' },
+      });
+      return { ok: true, membershipId: id, effectivePermissions: effectivePermissions(after.role, after.permissions) };
+    });
+  });
+
+  // Tornar Master alguém que já trabalha numa clínica da conta. Qualquer Master pode.
+  app.post('/api/workspace/accounts/:accountId/masters', { preHandler: authed }, async (req, reply) => {
+    const { userId } = z.object({ userId: z.string().uuid() }).parse(req.body);
+    await inAccount(req, async (db, account) => {
+      const target = (
+        await db.query<{ member: boolean; master: boolean }>(
+          `SELECT EXISTS (SELECT 1 FROM memberships m JOIN clinics c ON c.id = m.clinic_id
+                           WHERE c.account_id = $1 AND m.user_id = $2 AND m.active) AS member,
+                  EXISTS (SELECT 1 FROM account_masters am WHERE am.account_id = $1 AND am.user_id = $2 AND am.revoked_at IS NULL) AS master`,
+          [account.id, userId],
+        )
+      ).rows[0];
+      if (target.master) throw conflict('Esta pessoa já é Master da conta.');
+      if (!target.member) throw notFound('Só quem já trabalha numa clínica da conta pode se tornar Master. Envie um convite primeiro.');
+      const clinics = await clinicIds(db, account.id);
+      await db.query('INSERT INTO account_masters (account_id, user_id, created_by) VALUES ($1, $2, $3)', [account.id, userId, auth(req).userId]);
+      await auditAccount(db, req, clinics, account.id, 'account.master_added', { targetUserId: userId });
+    });
+    await securityEvent(req, userId, 'account.master_granted');
+    reply.code(201);
+    return { ok: true };
+  });
+
+  // Tirar a condição de Master: só o responsável pela assinatura tira a de outra pessoa; cada um pode sair por conta
+  // própria. O responsável nunca deixa de ser Master (o banco também recusa).
+  app.delete('/api/workspace/accounts/:accountId/masters/:userId', { preHandler: authed }, async (req) => {
+    const { userId } = z.object({ userId: z.string().uuid() }).parse(req.params);
+    const me = auth(req).userId;
+    await inAccount(req, async (db, account) => {
+      if (userId === account.ownerUserId) {
+        throw forbidden('O responsável pela assinatura não pode deixar de ser Master. Transfira a assinatura antes.', 'ACCOUNT_OWNER');
+      }
+      if (userId !== me && !account.responsible) {
+        throw forbidden('Só o responsável pela assinatura pode tirar a condição de Master de outra pessoa.');
+      }
+      const clinics = await clinicIds(db, account.id);
+      const r = await db.query(
+        'UPDATE account_masters SET revoked_at = now(), revoked_by = $3 WHERE account_id = $1 AND user_id = $2 AND revoked_at IS NULL',
+        [account.id, userId, me],
+      );
+      if (!r.rowCount) throw notFound('Esta pessoa não é Master da conta.');
+      await auditAccount(db, req, clinics, account.id, 'account.master_removed', { targetUserId: userId });
+    });
+    await securityEvent(req, userId, 'account.master_revoked');
+    return { ok: true };
+  });
+
+  // Transferência da assinatura para outro Master. Só o responsável atual, confirmando com a senha.
+  app.post(
+    '/api/workspace/accounts/:accountId/transfer',
+    { preHandler: [...authed, rateLimit(RULES.passwordChange, byUser)] },
+    async (req) => {
+      const body = z.object({ userId: z.string().uuid(), password: passwordInput.min(1) }).parse(req.body);
+      const me = auth(req).userId;
+      const user = (
+        await getPool().query<{ password_hash: string; locked_until: Date | null }>('SELECT password_hash, locked_until FROM users WHERE id = $1', [me])
+      ).rows[0];
+      if (user.locked_until && user.locked_until > new Date()) throw lockedError(user.locked_until);
+      // A senha é conferida antes de abrir a transação da conta (é a senha da própria pessoa; erro conta como falha).
+      if (!(await verifyPassword(user.password_hash, body.password))) {
+        await registerFailure(me);
+        await securityEvent(req, me, 'account.transfer_denied');
+        throw unauthorized('INVALID_CREDENTIALS', 'Senha incorreta');
+      }
+      await inAccount(req, async (db, account) => {
+        if (!account.responsible) throw forbidden('Só o responsável pela assinatura pode transferi-la.');
+        if (body.userId === me) throw badRequest('Você já é o responsável pela assinatura.');
+        const target = await db.query(
+          'SELECT 1 FROM account_masters WHERE account_id = $1 AND user_id = $2 AND revoked_at IS NULL',
+          [account.id, body.userId],
+        );
+        if (!target.rowCount) throw badRequest('A assinatura só pode ser transferida para quem já é Master da conta.');
+        const clinics = await clinicIds(db, account.id);
+        await db.query('SELECT transfer_account_owner($1, $2)', [account.id, body.userId]);
+        await auditAccount(db, req, clinics, account.id, 'account.owner_transferred', { fromUserId: me, toUserId: body.userId });
+      });
+      await securityEvent(req, me, 'account.transferred_out');
+      await securityEvent(req, body.userId, 'account.transferred_in');
+      return { ok: true };
+    },
+  );
+}

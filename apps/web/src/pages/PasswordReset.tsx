@@ -50,7 +50,7 @@ export function ForgotPasswordPage() {
               ele confirma sua identidade pelo contato já cadastrado no consultório e envia um link válido por 24 horas.
             </span>
           </div>
-          <p className="muted">Se você faz parte de uma equipe, o(a) proprietário(a) do consultório também pode abrir o pedido em Suporte.</p>
+          <p className="muted">Se você faz parte de uma equipe, quem administra a clínica (Master da conta) também pode abrir o pedido em Suporte.</p>
         </div>
       )}
       {emailRecovery && !sent && (

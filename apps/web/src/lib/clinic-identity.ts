@@ -1,5 +1,5 @@
 /**
- * Identidade INSTITUCIONAL do consultório: nome, logotipo e cor da marca, definidos pelo proprietário e iguais
+ * Identidade INSTITUCIONAL do consultório: nome, logotipo e cor da marca, definidos por um Master da conta e iguais
  * para toda a equipe. A cor da marca aparece no monograma do consultório e nos prontuários exportados e
  * impressos; não muda as cores da interface (essas são escolha de cada pessoa, em lib/appearance.tsx).
  * Mesmos valores aceitos pela API (domain/appearance.ts).

@@ -4,6 +4,10 @@ import type { Appearance } from './appearance';
 
 export interface CurrentClinic {
   clinicId: string;
+  /** Conta (quem contratou) a que o consultório pertence. */
+  accountId: string;
+  /** A pessoa é Master da conta deste consultório: soma a gestão (Workspace) ao que a função dela permite. */
+  master: boolean;
   role: string;
   permissions: string[];
   /** Situação efetiva: teste vencido já aparece como 'suspended' (motivo 'trial_expired'). */
@@ -24,7 +28,10 @@ export interface Me {
   user: { id: string; name: string; email: string; cro: string | null; appearance: Appearance | null };
   mfa: { required: boolean; verified: boolean; enabled: boolean; trustedDevices: number };
   pendingLegal: { id: string; kind: string; version: number; title: string }[];
-  clinics: { id: string; name: string; role: string; billingStatus: string; city: string | null }[];
+  /** Consultórios em que a pessoa atende (tem função ativa). */
+  clinics: { id: string; name: string; accountId: string; role: string; billingStatus: string; city: string | null }[];
+  /** Contas que a pessoa administra como Master (Workspace). `responsible`: responde pela assinatura. */
+  masterOf: { accountId: string; name: string; responsible: boolean }[];
   current: CurrentClinic | null;
 }
 

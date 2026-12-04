@@ -22,6 +22,7 @@ import { dashboardRoutes } from './routes/dashboard.js';
 import { automationRoutes } from './routes/automations.js';
 import { attachmentRoutes } from './routes/attachments.js';
 import { readingRoutes } from './routes/readings.js';
+import { workspaceRoutes } from './routes/workspace.js';
 
 const HEALTH = '/api/health';
 /**
@@ -143,6 +144,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   await app.register(automationRoutes);
   await app.register(attachmentRoutes);
   await app.register(readingRoutes);
+  await app.register(workspaceRoutes);
 
   return app;
 }
