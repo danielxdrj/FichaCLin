@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { config } from '../config.js';
 import { auth, authed } from '../http/context.js';
 import { conflict, forbidden } from '../http/errors.js';
-import { INCLUDED_CLINICS, isPlan, monthlyPrice, PLAN_LABEL, PLAN_PRICE_CENTS, PLANS, TRIAL_DAYS } from '../domain/entitlements.js';
+import { INCLUDED_CLINICS, isPlan, monthlyPrice, PLAN_CHANGE_REASONS, PLAN_LABEL, PLAN_PRICE_CENTS, PLANS, TRIAL_DAYS } from '../domain/entitlements.js';
 import { getMailer } from '../services/mailer.js';
 import { rateLimit, RULES } from '../services/rate-limit.js';
 import { passwordInput } from './auth.js';
@@ -106,22 +106,31 @@ export async function subscriptionRoutes(app: FastifyInstance) {
 
   // Troca de plano. Para o plano maior vale na hora (com o proporcional do ciclo); para o menor, no ciclo seguinte.
   // Em teste, a troca é livre. Pedir o plano atual quando há troca agendada desfaz o agendamento.
+  // Na ida para o plano menor a tela pergunta o motivo (opcional): fica no histórico da assinatura e na auditoria.
   app.post('/api/workspace/accounts/:accountId/subscription/plan', { preHandler: authed }, async (req) => {
-    const body = z.object({ plan: planInput }).parse(req.body);
+    const body = z.object({
+      plan: planInput,
+      reason: z.enum(PLAN_CHANGE_REASONS).optional(),
+      reasonNote: z.string().trim().max(500, 'O comentário pode ter até 500 caracteres').optional(),
+    }).parse(req.body);
     return inAccount(req, async (db, account) => {
       if (!account.responsible) throw forbidden('Só quem responde pela assinatura muda o plano.');
       if (!isPlan(account.plan)) throw conflict('A conta ainda não tem plano. Escolha o plano para começar.');
       assertWritable(account);
       if (account.plan === body.plan && !account.pendingPlan) throw conflict(`A conta já está no plano ${PLAN_LABEL[body.plan]}.`);
       const clinics = await clinicIds(db, account.id);
+      const diff = PLAN_PRICE_CENTS[body.plan] - PLAN_PRICE_CENTS[account.plan];
+      // O motivo só vale para a ida ao plano menor.
+      const why: { reason?: string; reasonNote?: string } =
+        diff < 0 ? { ...(body.reason ? { reason: body.reason } : {}), ...(body.reasonNote ? { reasonNote: body.reasonNote } : {}) } : {};
       const r = (
         await db.query<{ effect: 'immediate' | 'next_cycle' | 'kept'; amount_cents: number | null; effective_at: Date }>(
-          'SELECT * FROM change_account_plan($1, $2, $3)',
-          [account.id, body.plan, PLAN_PRICE_CENTS[body.plan] - PLAN_PRICE_CENTS[account.plan]],
+          'SELECT * FROM change_account_plan($1, $2, $3, $4, $5)',
+          [account.id, body.plan, diff, why.reason ?? null, why.reasonNote ?? null],
         )
       ).rows[0];
       await auditAccount(db, req, clinics, account.id, 'account.plan_changed', {
-        from: account.plan, to: body.plan, effect: r.effect, amountCents: r.amount_cents,
+        from: account.plan, to: body.plan, effect: r.effect, amountCents: r.amount_cents, ...why,
       });
       return { ok: true, plan: body.plan, effect: r.effect, amountCents: r.amount_cents, effectiveAt: iso(r.effective_at) };
     });

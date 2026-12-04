@@ -1,7 +1,7 @@
 /**
  * Comportamentos do site institucional. A página funciona sem este arquivo (o conteúdo é HTML estático e as
  * âncoras rolam sozinhas); aqui ficam só o menu no celular, a seção ativa, o "voltar ao topo", a demonstração de
- * aparência e o envio do Fale conosco.
+ * aparência, o abrir e fechar dos cartões de plano e o envio do Fale conosco.
  */
 const root = document.documentElement;
 const all = <T extends HTMLElement>(selector: string) => Array.from(document.querySelectorAll<T>(selector));
@@ -58,6 +58,24 @@ document.addEventListener('click', (e) => {
   syncAppearance();
 });
 syncAppearance();
+
+// ---------------------------------------------------------------- Planos: o cartão abre e mostra o detalhe
+// Sem script o detalhe fica sempre à mostra; com script (classe `js`, posta por public/tema.js antes de a página
+// pintar) o cartão começa fechado e abre com um clique em qualquer
+// ponto dele (menos nos botões de teste e assinatura). O botão "Ver…" faz o mesmo pelo teclado.
+function setPlan(card: HTMLElement, open: boolean) {
+  card.classList.toggle('open', open);
+  const more = card.querySelector<HTMLButtonElement>('.plan-more');
+  more?.setAttribute('aria-expanded', String(open));
+  const text = more?.querySelector('span');
+  if (text) text.textContent = open ? 'Ver menos' : 'Ver tudo o que o plano inclui';
+}
+all('.plan').forEach((card) =>
+  card.addEventListener('click', (e) => {
+    if ((e.target as Element).closest('a')) return;
+    setPlan(card, !card.classList.contains('open'));
+  }),
+);
 
 // ---------------------------------------------------------------- Fale conosco
 const form = document.querySelector<HTMLFormElement>('#form-contato');

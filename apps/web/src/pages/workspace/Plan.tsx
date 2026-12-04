@@ -6,7 +6,7 @@ import { formatPrice, planFromSearch, usePlanCatalog, type PlanCatalog, type Pla
 import { useSession } from '../../lib/session';
 import { useWorkspace } from '../../components/WorkspaceLayout';
 import { Icon } from '../../components/Icon';
-import { Button, Card, ConfirmDialog, ErrorAlert, Field, Modal, PageHead, PasswordInput, Skeleton, useToast } from '../../components/ui';
+import { Button, Card, ConfirmDialog, ErrorAlert, Field, Modal, PageHead, PasswordInput, Skeleton, Textarea, useToast } from '../../components/ui';
 
 interface BillingEvent {
   id: number; kind: string; plan: string | null; amountCents: number | null; periodStart: string | null; periodEnd: string | null;
@@ -70,6 +70,8 @@ function describeEvent(e: BillingEvent): { text: string; note?: string; value: s
  * - Em teste: assinar agora ou trocar de plano (a troca é livre e não reinicia o teste).
  * - Assinatura ativa: valor mensal, renovação, troca de plano (para o maior vale na hora, com o proporcional; para
  *   o menor, no ciclo seguinte) e cancelamento (vale até o fim do período pago).
+ * Cada cartão abre com um clique e mostra, item por item, o que o plano inclui. Quem já tem plano vê no outro
+ * cartão "Migrar para este plano"; na ida para o plano menor a confirmação pergunta o motivo (opcional).
  * Ainda não há meio de pagamento integrado: "Assinar agora" envia o pedido e a equipe do Fichaclin combina o
  * pagamento. As mudanças são de quem responde pela assinatura; os outros Masters só consultam.
  */
@@ -86,6 +88,9 @@ export function WorkspacePlanPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [subscribing, setSubscribing] = useState<PlanKey | null>(null);
   const [changing, setChanging] = useState<PlanKey | null>(null);
+  const [why, setWhy] = useState<{ reason: string; note: string }>({ reason: '', note: '' });
+  // Cartões abertos (com o detalhe de cada item à mostra).
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   const [canceling, setCanceling] = useState(false);
   const base = `/workspace/accounts/${accountId}`;
 
@@ -162,8 +167,11 @@ export function WorkspacePlanPage() {
     if (search) navigate('/workspace/plano', { replace: true });
   });
 
+  const askChange = (plan: PlanKey) => { setWhy({ reason: '', note: '' }); setChanging(plan); };
   const changePlan = (plan: PlanKey) => run(`plan:${plan}`, async () => {
-    const r = await post<{ effect: 'immediate' | 'next_cycle' | 'kept'; amountCents: number | null; effectiveAt: string }>(`${base}/subscription/plan`, { plan });
+    // O motivo só acompanha a ida para o plano menor, e só se a pessoa respondeu.
+    const reason = price(plan) < price(sub!.plan) ? { ...(why.reason ? { reason: why.reason } : {}), ...(why.note.trim() ? { reasonNote: why.note.trim() } : {}) } : {};
+    const r = await post<{ effect: 'immediate' | 'next_cycle' | 'kept'; amountCents: number | null; effectiveAt: string }>(`${base}/subscription/plan`, { plan, ...reason });
     if (r.effect === 'kept') return `A conta continua no plano ${label(plan)}`;
     if (r.effect === 'next_cycle') return `Plano ${label(plan)} a partir de ${formatDate(r.effectiveAt)}`;
     return r.amountCents ? `Plano ${label(plan)} ativo. Proporcional deste ciclo: ${formatPrice(r.amountCents)}` : `Plano ${label(plan)} ativo`;
@@ -196,7 +204,7 @@ export function WorkspacePlanPage() {
     if (ended) return subscribeButton(current || sub!.plan === null);
     if (inTrial) {
       return current ? subscribeButton(true)
-        : <Button disabled={busy !== null} onClick={() => setChanging(key)}>Mudar para o {label(key)}</Button>;
+        : <Button disabled={busy !== null} onClick={() => askChange(key)}>Migrar para este plano</Button>;
     }
     if (active) {
       if (sub!.cancelAtPeriodEnd) return null;
@@ -206,9 +214,7 @@ export function WorkspacePlanPage() {
           : null;
       }
       if (sub!.pendingPlan === key) return null;
-      return price(key) > price(sub!.plan)
-        ? <Button variant="primary" disabled={busy !== null} onClick={() => setChanging(key)}>Mudar para o {label(key)}</Button>
-        : <Button disabled={busy !== null} onClick={() => setChanging(key)}>Mudar para o {label(key)} no próximo ciclo</Button>;
+      return <Button variant={price(key) > price(sub!.plan) ? 'primary' : 'default'} disabled={busy !== null} onClick={() => askChange(key)}>Migrar para este plano</Button>;
     }
     return null;
   }
@@ -285,8 +291,15 @@ export function WorkspacePlanPage() {
           {catalog.plans.map((p) => {
             const current = !pending && sub.plan === p.key;
             const picked = suggested === p.key;
+            const isOpen = Boolean(open[p.key]);
+            const toggle = () => setOpen((o) => ({ ...o, [p.key]: !o[p.key] }));
+            const details = (items: string[]) => isOpen && items.length > 0 && (
+              <ul className="plan-detail">{items.map((d) => <li key={d}>{d}</li>)}</ul>
+            );
             return (
-              <section key={p.key} className={`plan-card${current || picked ? ' featured' : ''}`} aria-label={`Plano ${p.label}`}>
+              // O cartão inteiro abre e fecha o detalhe; para o teclado e o leitor de tela, o botão "Ver…" faz o mesmo.
+              <section key={p.key} className={`plan-card${current || picked ? ' featured' : ''}${isOpen ? ' open' : ''}`} aria-label={`Plano ${p.label}`}
+                onClick={(e) => { if (!(e.target as Element).closest('button, a')) toggle(); }}>
                 <header>
                   <h2>{p.label}</h2>
                   {current && <span className="tag brand">Plano atual</span>}
@@ -295,7 +308,9 @@ export function WorkspacePlanPage() {
                 </header>
                 <p className="plan-price"><strong>{formatPrice(p.monthlyPriceCents)}</strong> <span>por mês</span></p>
                 <ul className="plan-list">
-                  <li><Icon name="check" size={16} /> Tudo o que é essencial para o atendimento</li>
+                  {catalog.essentials.map((e) => (
+                    <li key={e.label}><Icon name="check" size={16} /><span>{e.label}{details(e.details)}</span></li>
+                  ))}
                   {extras.map((f) => {
                     const has = p.features.some((x) => x.key === f.key);
                     return (
@@ -305,11 +320,15 @@ export function WorkspacePlanPage() {
                           {f.label}
                           {has && f.comingSoon && <> <span className="tag warning">em breve</span></>}
                           {!has && <span className="sr-only"> (não incluído)</span>}
+                          {has && details(f.details)}
                         </span>
                       </li>
                     );
                   })}
                 </ul>
+                <button type="button" className="plan-more" aria-expanded={isOpen} onClick={toggle}>
+                  {isOpen ? 'Ver menos' : 'Ver tudo o que o plano inclui'} <Icon name="chevronDown" size={16} />
+                </button>
                 <div className="plan-actions">{actions(p.key)}</div>
               </section>
             );
@@ -375,11 +394,6 @@ export function WorkspacePlanPage() {
         )}
 
         <div className="plan-notes">
-          <Card title="Todo plano inclui">
-            <ul className="plan-list">
-              {catalog.essentials.map((e) => <li key={e}><Icon name="check" size={16} /> {e}</li>)}
-            </ul>
-          </Card>
           <Card title="Como funciona">
             <dl className="kv">
               <dt>Teste grátis</dt>
@@ -414,9 +428,25 @@ export function WorkspacePlanPage() {
           </div>} />
       )}
       {changing && (
-        <ConfirmDialog title={`Mudar para o plano ${label(changing)}`} confirmLabel={`Mudar para o ${label(changing)}`} busy={busy === `plan:${changing}`}
+        <ConfirmDialog title={`Deseja migrar para o plano ${label(changing)}?`} confirmLabel="Sim, migrar" busy={busy === `plan:${changing}`}
           onCancel={() => setChanging(null)} onConfirm={() => changePlan(changing)}
-          message={<ChangePlanMessage sub={sub} catalog={catalog} to={changing} />} />
+          message={<div className="stack" style={{ gap: 16 }}>
+            <ChangePlanMessage sub={sub} catalog={catalog} to={changing} />
+            {price(changing) < price(sub.plan) && (
+              <fieldset className="plan-why">
+                <legend>O que te fez mudar de ideia? <span className="subtle">(opcional)</span></legend>
+                {catalog.changeReasons.map((r) => (
+                  <label key={r.key}>
+                    <input type="radio" name="motivo" checked={why.reason === r.key} onChange={() => setWhy((w) => ({ ...w, reason: r.key }))} />
+                    {r.label}
+                  </label>
+                ))}
+                <Field label="Quer contar mais?" hint="Ajuda a equipe do Fichaclin a melhorar o plano.">
+                  <Textarea rows={3} maxLength={500} value={why.note} onChange={(e) => setWhy((w) => ({ ...w, note: e.target.value }))} />
+                </Field>
+              </fieldset>
+            )}
+          </div>} />
       )}
       {canceling && sub.period && (
         <CancelModal base={base} endsAt={sub.period.end} onClose={() => setCanceling(false)}
@@ -435,7 +465,7 @@ function ChangePlanMessage({ sub, catalog, to }: { sub: Subscription; catalog: P
   const price = (key: string | null) => catalog.plans.find((p) => p.key === key)?.monthlyPriceCents ?? 0;
   const diff = price(to) - price(sub.plan);
   if (sub.billingStatus === 'trial') {
-    return <p>A troca vale agora e o teste grátis continua até {formatDateTime(sub.trialEndsAt)}. Nada é cobrado.</p>;
+    return <p>A migração vale agora e o teste grátis continua até {formatDateTime(sub.trialEndsAt)}. Nada é cobrado.</p>;
   }
   if (diff > 0 && sub.period) {
     const start = new Date(sub.period.start).getTime();
@@ -443,7 +473,7 @@ function ChangePlanMessage({ sub, catalog, to }: { sub: Subscription; catalog: P
     const left = Math.min(1, Math.max(0, (end - Date.now()) / (end - start)));
     return (
       <div className="stack" style={{ gap: 10 }}>
-        <p>A troca vale agora.</p>
+        <p>A migração vale agora.</p>
         <p>Neste ciclo entra só a diferença proporcional aos dias que faltam: cerca de <strong>{formatPrice(Math.round(diff * left))}</strong>.
           A partir de {formatDate(sub.period.end)}, a mensalidade do plano passa a ser {formatPrice(price(to))}.</p>
       </div>
@@ -454,7 +484,7 @@ function ChangePlanMessage({ sub, catalog, to }: { sub: Subscription; catalog: P
     <div className="stack" style={{ gap: 10 }}>
       <p>O plano {label(sub.plan)} continua até {formatDate(sub.period?.end)}, fim do período atual. A partir daí a conta passa para o {label(to)}, por {formatPrice(price(to))} por mês.</p>
       {lost.length > 0 && <p>Deixam de estar disponíveis: {lost.map((f) => (f.comingSoon ? `${f.label} (em breve)` : f.label)).join('; ')}.</p>}
-      <p>Você pode desistir da troca até essa data.</p>
+      <p>Você pode desistir da migração até essa data.</p>
     </div>
   );
 }

@@ -195,7 +195,14 @@ describe('Troca de plano', () => {
     // Desistir da troca agendada e agendar de novo.
     expect((await session.call('POST', url(accountId, 'plan'), { plan: 'max' })).body).toMatchObject({ effect: 'kept' });
     expect((await sub(session, accountId)).pendingPlan).toBeNull();
-    expect((await session.call('POST', url(accountId, 'plan'), { plan: 'simples' })).body.effect).toBe('next_cycle');
+    // Ao agendar de novo, a pessoa conta o motivo: fica no histórico da assinatura e na auditoria.
+    expect((await session.call('POST', url(accountId, 'plan'), { plan: 'simples', reason: 'inventado' })).status).toBe(400);
+    expect((await session.call('POST', url(accountId, 'plan'), { plan: 'simples', reason: 'preco', reasonNote: '  Comentário fictício de teste.  ' })).body.effect).toBe('next_cycle');
+    expect((await sub(session, accountId)).events[0]).toMatchObject({
+      kind: 'plan_downgrade_scheduled', plan: 'simples', details: { from: 'max', reason: 'preco', reasonNote: 'Comentário fictício de teste.' },
+    });
+    const whyAudit = (await owner.query("SELECT metadata FROM audit_log WHERE clinic_id = $1 AND action = 'account.plan_changed' ORDER BY id DESC LIMIT 1", [clinicId])).rows[0].metadata;
+    expect(whyAudit).toMatchObject({ from: 'max', to: 'simples', effect: 'next_cycle', reason: 'preco', reasonNote: 'Comentário fictício de teste.' });
 
     // Virada do ciclo: uma vez só, mesmo com a rotina rodando em paralelo (várias réplicas).
     await owner.query("UPDATE accounts SET current_period_start = now() - interval '1 month', current_period_end = now() - interval '1 minute' WHERE id = $1", [accountId]);
