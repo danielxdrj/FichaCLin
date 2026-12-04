@@ -5,13 +5,15 @@
   "description": "SaaS de prontuário odontológico multi-consultório",
   "workspaces": [
     "apps/api",
-    "apps/web"
+    "apps/web",
+    "apps/site"
   ],
   "scripts": {
     "dev": "concurrently -n api,web -c cyan,green \"npm run dev -w apps/api\" \"npm run dev -w apps/web\"",
-    "build": "npm run build -w apps/api && npm run build -w apps/web",
+    "dev:site": "npm run dev -w apps/site",
+    "build": "npm run build -w apps/api && npm run build -w apps/web && npm run build -w apps/site",
     "test": "npm test -w apps/api",
-    "typecheck": "npm run typecheck -w apps/api && npm run typecheck -w apps/web",
+    "typecheck": "npm run typecheck -w apps/api && npm run typecheck -w apps/web && npm run typecheck -w apps/site",
     "db:migrate": "npm run db:migrate -w apps/api",
     "db:seed": "npm run db:seed -w apps/api",
     "dev:totp": "npm run dev:totp -w apps/api",
@@ -19,6 +21,7 @@
     "user:reset-link": "npm run user:reset-link -w apps/api --",
     "account:transfer": "npm run account:transfer -w apps/api --",
     "account:subscription": "npm run account:subscription -w apps/api --",
+    "site:contacts": "npm run site:contacts -w apps/api --",
     "db:seed:demo": "npm run db:seed:demo -w apps/api",
     "demo:setup": "npm run demo:setup -w apps/api",
     "dev:demo": "concurrently -n api,web -c cyan,green \"npm run dev:demo -w apps/api\" \"npm run dev -w apps/web\""

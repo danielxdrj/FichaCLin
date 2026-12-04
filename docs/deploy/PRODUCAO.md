@@ -4,7 +4,7 @@ Estrutura decidida no [ADR-002](../arquitetura/ADR-002-producao.md): **tudo em u
 stack do Portainer, com backup criptografado enviado para fora da VPS.
 
 ```
-Internet ──443──► web (Caddy: HTTPS + front + /api) ──► api ──► db
+Internet ──443──► web (Caddy: HTTPS + front + /api + site) ──► api ──► db
                                                          ▲
                                        migrate (roda e termina antes da api)
                                        backup ──► dump diário criptografado ──► storage fora da VPS
@@ -12,7 +12,7 @@ Internet ──443──► web (Caddy: HTTPS + front + /api) ──► api ─�
 
 | Serviço | Imagem | Porta pública | Observação |
 |---|---|---|---|
-| `web` | `fichaclin-web` (Caddy + build do front) | 80, 443 | Emite e renova o certificado TLS sozinho |
+| `web` | `fichaclin-web` (Caddy + build do front e do site institucional) | 80, 443 | Emite e renova os certificados TLS sozinho; atende o sistema (`SITE_ADDRESS`) e o site (`WWW_ADDRESS`) |
 | `api` | `fichaclin-api` | nenhuma | Usuário do banco `fichaclin_app` (sujeito ao RLS) |
 | `migrate` | `fichaclin-api` | nenhuma | Usuário `fichaclin_owner`; executa e termina |
 | `db` | `postgres:16-alpine` | **nenhuma** | Rede interna sem saída para a internet |
@@ -27,6 +27,8 @@ backup sem criptografia).
 - [ ] VPS em **datacenter no Brasil** (confirmar no contrato) — REQ-13
 - [ ] Disco/volume da VPS **criptografado** — REQ-28
 - [ ] Domínio apontando para o IP da VPS (registro A/AAAA de `app.seudominio.com.br`)
+- [ ] Para o site institucional: registros A/AAAA de `seudominio.com.br` e de `www.seudominio.com.br` para o
+      mesmo IP. O site envia HSTS com `includeSubDomains`: todo subdomínio do domínio precisa atender em HTTPS
 - [ ] Firewall da VPS: liberar só 22 (SSH, de preferência restrito ao seu IP), 80 e 443
 - [ ] Storage para o backup **fora da VPS**, também no Brasil (bucket S3-compatível)
 - [ ] Par de chaves `age` para o backup (passo 2)
@@ -55,10 +57,12 @@ age-keygen -o fichaclin-backup-chave-privada.txt
 | `APP_DB_PASSWORD` | outra senha longa aleatória | sim |
 | `TOTP_ENC_KEYS` | `k1:<32 bytes em base64>` (gere com `openssl rand -base64 32`) | sim: cifra o segredo do 2FA; sem ela a API não sobe |
 | `SITE_ADDRESS` | `app.seudominio.com.br` | sim |
-| `PUBLIC_URL` | `https://app.seudominio.com.br` | recomendado (links de convite e de redefinição de senha) |
+| `PUBLIC_URL` | `https://app.seudominio.com.br` | recomendado (links de convite e de redefinição de senha; é também para onde os botões do site institucional levam) |
+| `WWW_ADDRESS` | `seudominio.com.br, www.seudominio.com.br` | para publicar o site institucional (sem ela o site não fica acessível) |
+| `WWW_URL` | `https://seudominio.com.br` | recomendado com o site (link canônico e sitemap) |
 | `FICHACLIN_VERSION` | `0.1.0` | recomendado (permite voltar versão) |
 | `DPO_NAME` / `DPO_EMAIL` | encarregado nomeado | sim (REQ-10) |
-| `CONTACT_EMAIL` | caixa da equipe do Fichaclin que recebe os pedidos de assinatura | recomendado (sem ela, consulte os pedidos pelo CLI) |
+| `CONTACT_EMAIL` | caixa da equipe do Fichaclin que recebe os pedidos de assinatura e as mensagens do Fale conosco do site | recomendado (sem ela, consulte os pedidos e as mensagens pelo CLI) |
 | `BACKUP_AGE_RECIPIENT` | `age1...` | sim (sem ela o backup não roda) |
 | `BACKUP_RCLONE_REMOTE` | `backup:fichaclin-backups` | sim (REQ-29) |
 | `BACKUP_RCLONE_TYPE` | `s3` | sim |
@@ -177,6 +181,35 @@ linhas. Contas que já estavam ativas antes desta versão ganham o primeiro cicl
 
 O Modelo 3D faz parte do plano Max. Para liberar a uma conta do Simples (por exemplo, quem já usava antes da
 mudança): `UPDATE accounts SET feature_overrides = feature_overrides || '{"model3d": true}' WHERE id = '<id-da-conta>';`
+
+### Site institucional e Fale conosco
+
+O site (`apps/site`) é uma página estática, gerada junto com a imagem `fichaclin-web` e servida pelo mesmo Caddy
+no endereço `WWW_ADDRESS`. Como ele é montado: [apps/site/LEIA-ME.md](../../apps/site/LEIA-ME.md).
+
+- **Preços e planos** saem da mesma tabela da API (`apps/api/src/domain/entitlements.ts`). Mudou lá, o site
+  mostra o valor novo na próxima imagem gerada.
+- **Endereços gravados no build.** Os botões Entrar, Cadastrar e os dos planos levam para `PUBLIC_URL`
+  (`/cadastro?plano=simples|max`, com `&assinar=1` em "Assinar agora"). O link canônico e o `sitemap.xml` usam
+  `WWW_URL`. Mudou um dos dois, gere a imagem `web` de novo.
+- **Do endereço do site só `/api/site/*` chega à API** (o Fale conosco). Entrar, cadastro e todo o resto da API
+  respondem apenas no endereço do sistema.
+
+**Fale conosco.** A mensagem (nome, e-mail, telefone opcional e texto) fica na tabela `site_contacts`. O papel da
+aplicação só consegue **inserir**: ler e marcar como respondida é pelo CLI, com o papel dono. Se `CONTACT_EMAIL`
+e o provedor de e-mail estiverem configurados, a equipe também recebe um aviso; se o e-mail falhar, a mensagem
+continua guardada. Limite de 5 mensagens por hora por endereço IP.
+
+```bash
+# mensagens aguardando resposta (com --all, também as já respondidas)
+docker compose run --rm migrate node apps/api/dist/cli/site-contacts.js
+# marca como respondida, depois de responder pelo e-mail informado
+docker compose run --rm migrate node apps/api/dist/cli/site-contacts.js done --id <id-da-mensagem>
+```
+
+As mensagens são apagadas sozinhas 180 dias depois de recebidas (rotina de 15 minutos), como o aviso do
+formulário informa. Para atender antes um pedido de exclusão, como `fichaclin_owner`:
+`DELETE FROM site_contacts WHERE email = '<e-mail de quem pediu>';`
 
 ## 5. Atualizar versão
 

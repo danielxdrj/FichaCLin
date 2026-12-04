@@ -1,7 +1,15 @@
-# SITE_ADDRESS:
+# Dois endereços no mesmo Caddy.
+#
+# SITE_ADDRESS: o SISTEMA (front + API)
 #   local:     :80  (padrão, HTTP — acesse http://localhost:8080)
 #   produção:  app.seudominio.com.br  → Caddy emite e renova o certificado TLS sozinho (REQ-27)
-{$SITE_ADDRESS::80} {
+#
+# WWW_ADDRESS: o SITE institucional (apps/site: página estática com as áreas, os planos e o Fale conosco)
+#   local:     :81  (padrão, HTTP — acesse http://localhost:8081)
+#   produção:  seudominio.com.br, www.seudominio.com.br
+
+# Cabeçalhos de segurança, iguais nos dois endereços.
+(protecao) {
 	encode zstd gzip
 
 	header {
@@ -13,21 +21,12 @@
 		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 		-Server
 	}
+}
 
-	# Front e API na mesma origem: o cookie de sessão e a proteção CSRF funcionam sem CORS (ADR-002).
-	handle /api/* {
-		reverse_proxy api:3333
-	}
-
-	handle {
-		root * /srv
-		try_files {path} /index.html
-		file_server
-	}
-
-	# Log de acesso do proxy sem cabeçalhos (cookies não vão para o log), sem o termo da busca de
-	# pacientes (?q= com nome, CPF ou telefone — REQ-36) e sem tokens (?token=). Os links de convite e de
-	# redefinição de senha levam o token no fragmento (#), que o navegador não envia ao servidor.
+# Log de acesso do proxy sem cabeçalhos (cookies não vão para o log), sem o termo da busca de
+# pacientes (?q= com nome, CPF ou telefone — REQ-36) e sem tokens (?token=). Os links de convite e de
+# redefinição de senha levam o token no fragmento (#), que o navegador não envia ao servidor.
+(registro) {
 	log {
 		output stdout
 		format filter {
@@ -42,4 +41,40 @@
 			}
 		}
 	}
+}
+
+{$SITE_ADDRESS::80} {
+	import protecao
+
+	# Front e API na mesma origem: o cookie de sessão e a proteção CSRF funcionam sem CORS (ADR-002).
+	handle /api/* {
+		reverse_proxy api:3333
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	import registro
+}
+
+{$WWW_ADDRESS::81} {
+	import protecao
+
+	# Deste endereço só o Fale conosco chega à API. Todo o resto da API responde apenas no endereço do sistema.
+	handle /api/site/* {
+		reverse_proxy api:3333
+	}
+
+	handle {
+		root * /srv-site
+		# Arquivos com hash no nome (CSS, JS, imagens e fontes): o navegador pode guardar por um ano.
+		@fixos path /assets/*
+		header @fixos Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	import registro
 }

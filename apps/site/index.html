@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="pt-BR" data-palette="verde">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Fichaclin · Prontuário odontológico e gestão para clínicas e consultórios</title>
+    <meta name="description" content="Agenda, prontuário, odontograma, anamnese e radiografias em um só lugar, para uma ou várias clínicas. Teste grátis por {{TRIAL_DAYS}} dias, sem cartão." />
+    <meta name="theme-color" content="#0a3236" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:site_name" content="Fichaclin" />
+    <meta property="og:title" content="Fichaclin · Prontuário odontológico e gestão para clínicas e consultórios" />
+    <meta property="og:description" content="Agenda, prontuário, odontograma, anamnese e radiografias em um só lugar. Teste grátis por {{TRIAL_DAYS}} dias, sem cartão." />
+    {{HEAD_SEO}}
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!-- Modo claro ou escuro conforme o aparelho, aplicado antes da primeira pintura (sem piscar o tema errado). -->
+    <script src="/tema.js"></script>
+    <link rel="stylesheet" href="/src/site.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+    <svg class="sprite" aria-hidden="true" focusable="false">
+      <defs>
+        <symbol id="i-calendar" viewBox="0 0 24 24"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></symbol>
+        <symbol id="i-clipboard" viewBox="0 0 24 24"><path d="M9 4h6M9 4a1 1 0 0 0-1 1v1h8V5a1 1 0 0 0-1-1M8 6H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-2M9 12h6M9 16h4"/></symbol>
+        <symbol id="i-tooth" viewBox="0 0 24 24"><path d="M12 5.5C10.5 4 8.5 3.5 7 4 4.5 4.8 4 7.5 4.5 10c.4 2 1.2 3 1.5 5 .4 2.5.8 5 2 5s1.4-3 2-5c.3-1 1.2-1 1.5 0 .6 2 .8 5 2 5s1.6-2.5 2-5c.3-2 1.1-3 1.5-5 .5-2.5 0-5.2-2.5-6-1.5-.5-3.5 0-5 1.5z"/></symbol>
+        <symbol id="i-shieldCheck" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+        <symbol id="i-image" viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21"/></symbol>
+        <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 22a10 10 0 1 1 10-10c0 2.5-2 3.5-3.5 3.5H16a2 2 0 0 0-1.5 3.3c.4.5.5 1 .5 1.4 0 1-.9 1.8-3 1.8zM7.5 11.5h.01M10.5 7.5h.01M15 7.5h.01M17.5 11h.01"/></symbol>
+        <symbol id="i-lifebuoy" viewBox="0 0 24 24"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.93 4.93l4.24 4.24M14.83 14.83l4.24 4.24M14.83 9.17l4.24-4.24M4.93 19.07l4.24-4.24"/></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+        <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24"><path d="M19 11H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2zM7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+        <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></symbol>
+        <symbol id="i-checkCircle" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14M22 4 12 14.01l-3-3"/></symbol>
+        <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01"/></symbol>
+        <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+        <symbol id="i-arrowUp" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+      </defs>
+    </svg>
+
+    <header class="site-header">
+      <div class="wrap bar">
+        <a class="brand" href="#inicio" aria-label="Fichaclin, início da página">
+          <svg class="brand-tooth" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+            <path class="t-body" d="M24 10.2c-2.6-2.3-6-3.1-8.6-2.3-4.3 1.4-5.2 6-4.3 10.3.7 3.4 2.1 5.2 2.6 8.6.7 4.3 1.4 9.3 3.6 9.3s2.6-5.3 3.5-8.7c.5-1.7 1.9-1.7 2.4 0 .9 3.4 1.3 8.7 3.5 8.7s2.9-5 3.6-9.3c.5-3.4 1.9-5.2 2.6-8.6.9-4.3 0-8.9-4.3-10.3-2.6-.8-6 0-8.6 2.3z" />
+            <path class="t-accent" d="M28.4 8.3c2.4-.3 5 .3 6.6 2.4" />
+          </svg>
+          <span class="brand-name">Ficha<span>clin</span></span>
+        </a>
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="menu">
+          <svg class="icon"><use href="#i-menu" /></svg><span class="sr-only">Abrir o menu</span>
+        </button>
+        <nav class="site-nav" id="menu" aria-label="Seções do site">
+          <ul>
+            <li><a href="#inicio">Início</a></li>
+            <li><a href="#areas">Áreas</a></li>
+            <li><a href="#personalizacao">Personalização</a></li>
+            <li><a href="#planos">Planos</a></li>
+          </ul>
+          <div class="nav-actions">
+            <a class="btn btn-quiet" href="{{APP_URL}}/">Entrar</a>
+            <a class="btn btn-accent" href="{{APP_URL}}/cadastro">Cadastrar</a>
+          </div>
+        </nav>
+      </div>
+    </header>
+
+    <main id="conteudo">
+      <!-- ============================== Início ============================== -->
+      <section class="hero" id="inicio" aria-labelledby="titulo-inicio">
+        <div class="hero-backdrop" aria-hidden="true">
+          <svg class="hero-curves" viewBox="0 0 1440 900" preserveAspectRatio="none" focusable="false">
+            <path class="c-top" d="M0 0h300C250 70 140 120 0 135z" />
+            <path class="c-top-line" d="M0 160C150 140 270 80 330 0" />
+            <path class="c-bottom" d="M0 790c260-40 560-10 860 40 220 37 420 30 580-20V900H0z" />
+            <path class="c-bottom-line" d="M0 760c280-45 600-12 900 38 210 35 390 32 540-12" />
+          </svg>
+        </div>
+        <div class="wrap hero-grid">
+          <div class="hero-text">
+            <p class="eyebrow">Prontuário odontológico para clínicas e consultórios</p>
+            <h1 id="titulo-inicio">Sua clínica<br /> mais organizada,<br /> <em>mais eficiente.</em></h1>
+            <p class="lede">Agenda, prontuário, odontograma, anamnese e radiografias em um só lugar, com a segurança que os dados dos seus pacientes exigem.</p>
+            <div class="hero-actions">
+              <a class="btn btn-accent btn-lg" href="#planos">Testar {{TRIAL_DAYS}} dias grátis</a>
+              <a class="btn btn-quiet btn-lg" href="#areas">Conhecer as áreas</a>
+            </div>
+            <p class="hero-note">Sem cartão de crédito. Cancele quando quiser.</p>
+          </div>
+          <figure class="shot hero-shot">
+            <img src="/src/img/inicio.webp" width="1800" height="1125" fetchpriority="high" decoding="async"
+              alt="Tela inicial do Fichaclin: agenda do dia, consultas confirmadas e indicadores do consultório (dados de demonstração)." />
+          </figure>
+        </div>
+        <ul class="wrap hero-benefits">
+          <li><svg class="icon"><use href="#i-calendar" /></svg><span>Agenda<br /> do consultório</span></li>
+          <li><svg class="icon"><use href="#i-clipboard" /></svg><span>Prontuário<br /> completo</span></li>
+          <li><svg class="icon"><use href="#i-grid" /></svg><span>Várias clínicas,<br /> uma conta</span></li>
+          <li><svg class="icon"><use href="#i-shieldCheck" /></svg><span>Segurança<br /> e auditoria</span></li>
+        </ul>
+      </section>
+
+      <!-- ============================== Áreas ============================== -->
+      <section class="section" id="areas" aria-labelledby="titulo-areas">
+        <div class="wrap">
+          <header class="section-head">
+            <p class="eyebrow">Áreas</p>
+            <h2 id="titulo-areas">Tudo o que o atendimento precisa, no mesmo lugar</h2>
+            <p class="lede">Da marcação da consulta ao prontuário assinado. As telas abaixo usam dados fictícios de demonstração.</p>
+          </header>
+
+          <article class="feature">
+            <div class="feature-text">
+              <h3><svg class="icon"><use href="#i-calendar" /></svg> Agenda</h3>
+              <p>Consultas, retornos e compromissos do consultório, por dia ou por semana, em lista ou em calendário.</p>
+              <ul class="ticks">
+                <li><svg class="icon"><use href="#i-check" /></svg> Veja a agenda de todos ou de um profissional</li>
+                <li><svg class="icon"><use href="#i-check" /></svg> Confirme a presença e marque quem foi atendido ou faltou</li>
+                <li><svg class="icon"><use href="#i-check" /></svg> A tela inicial mostra a agenda do dia e os próximos compromissos</li>
+              </ul>
+            </div>
+            <figure class="shot">
+              <img src="/src/img/agenda.webp" width="1600" height="1000" loading="lazy" decoding="async"
+                alt="Agenda do Fichaclin em lista, com consultas e retornos do dia e a situação de cada um (dados de demonstração)." />
+            </figure>
+          </article>
+
+          <article class="feature">
+            <div class="feature-text">
+              <h3><svg class="icon"><use href="#i-tooth" /></svg> Prontuário e odontograma</h3>
+              <p>O histórico de cada paciente em um só lugar: cadastro, anamnese, odontograma e a evolução de cada atendimento.</p>
+              <ul class="ticks">
+                <li><svg class="icon"><use href="#i-check" /></svg> Odontograma com cárie, restauração, canal, coroa e dente ausente</li>
+                <li><svg class="icon"><use href="#i-check" /></svg> Evolução assinada, com autor, data e hora; correção entra como adendo</li>
+                <li><svg class="icon"><use href="#i-check" /></svg> Radiografias anexadas ao prontuário, ao lado do odontograma</li>
+              </ul>
+            </div>
+            <figure class="shot">
+              <img src="/src/img/odontograma.webp" width="1600" height="1000" loading="lazy" decoding="async"
+                alt="Odontograma de uma paciente fictícia no Fichaclin, com dentes marcados e a legenda das situações (dados de demonstração)." />
+            </figure>
+          </article>
+
+          <article class="feature">
+            <div class="feature-text">
+              <h3><svg class="icon"><use href="#i-alert" /></svg> Anamnese com alertas clínicos</h3>
+              <p>O questionário de saúde segue o modelo do seu consultório, e o que pede atenção aparece em destaque no prontuário.</p>
+              <ul class="ticks">
+                <li><svg class="icon"><use href="#i-check" /></svg> Alergias, pressão alta e uso de anticoagulante sempre à vista</li>
+                <li><svg class="icon"><use href="#i-check" /></svg> Modelo de perguntas editável</li>
+                <li><svg class="icon"><use href="#i-check" /></svg> Cada anamnese fica registrada, com data e profissional</li>
+              </ul>
+            </div>
+            <figure class="shot">
+              <img src="/src/img/anamnese.webp" width="1600" height="1000" loading="lazy" decoding="async"
+                alt="Anamnese de uma paciente fictícia no Fichaclin, com os alertas clínicos em destaque no alto da tela (dados de demonstração)." />
+            </figure>
+          </article>
+
+          <article class="feature">
+            <div class="feature-text">
+              <h3><svg class="icon"><use href="#i-image" /></svg> Modelo 3D da arcada <span class="tag">Plano Max</span></h3>
+              <p>Uma arcada ilustrativa em três dimensões mostra a situação de cada dente registrada no odontograma: boa para explicar o tratamento ao paciente.</p>
+              <ul class="ticks">
+                <li><svg class="icon"><use href="#i-check" /></svg> Arcada superior, inferior ou as duas; com gengiva, osso ou raízes</li>
+                <li><svg class="icon"><use href="#i-check" /></svg> Clique no dente para ver o que está registrado</li>
+                <li><svg class="icon"><use href="#i-check" /></svg> É um modelo gerado pelo sistema, não um exame do paciente</li>
+              </ul>
+            </div>
+            <figure class="shot">
+              <img src="/src/img/modelo-3d.webp" width="1600" height="1000" loading="lazy" decoding="async"
+                alt="Modelo 3D da arcada no Fichaclin, com dentes coloridos conforme o odontograma (dados de demonstração)." />
+            </figure>
+          </article>
+
+          <article class="feature">
+            <div class="feature-text">
+              <h3><svg class="icon"><use href="#i-grid" /></svg> Workspace: várias clínicas, uma conta</h3>
+              <p>Quem contrata administra tudo pelo Workspace: as clínicas da conta, a equipe de cada uma e a assinatura.</p>
+              <ul class="ticks">
+                <li><svg class="icon"><use href="#i-check" /></svg> Novas pessoas entram por convite e criam a própria senha</li>
+                <li><svg class="icon"><use href="#i-check" /></svg> Função e áreas liberadas para cada pessoa, em cada clínica</li>
+                <li><svg class="icon"><use href="#i-check" /></svg> Os dados de uma clínica não aparecem na outra</li>
+              </ul>
+            </div>
+            <figure class="shot">
+              <img src="/src/img/workspace-pessoas.webp" width="1600" height="1000" loading="lazy" decoding="async"
+                alt="Workspace do Fichaclin na tela Usuários e acessos, com a função e as áreas liberadas de cada pessoa (dados de demonstração)." />
+            </figure>
+          </article>
+
+          <h3 class="more-title">E também</h3>
+          <ul class="cards">
+            <li class="card">
+              <svg class="icon"><use href="#i-checkCircle" /></svg>
+              <h4>Consentimentos</h4>
+              <p>Registre o que o paciente autoriza, como lembretes e uso de imagem, com a data e quem coletou.</p>
+            </li>
+            <li class="card">
+              <svg class="icon"><use href="#i-download" /></svg>
+              <h4>Exportação dos dados</h4>
+              <p>Exporte o prontuário de um paciente ou todos os dados da clínica quando quiser, até com a assinatura encerrada.</p>
+            </li>
+            <li class="card">
+              <svg class="icon"><use href="#i-list" /></svg>
+              <h4>Auditoria</h4>
+              <p>Quem abriu, criou, alterou ou exportou cada prontuário, num registro que não pode ser alterado nem apagado.</p>
+            </li>
+            <li class="card">
+              <svg class="icon"><use href="#i-lock" /></svg>
+              <h4>Segurança</h4>
+              <p>Verificação em duas etapas, bloqueio após tentativas inválidas de acesso e dados de cada clínica isolados.</p>
+            </li>
+            <li class="card">
+              <svg class="icon"><use href="#i-lifebuoy" /></svg>
+              <h4>Suporte</h4>
+              <p>Abra um chamado de dentro do sistema e acompanhe a resposta por ali.</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ============================== Personalização ============================== -->
+      <section class="section alt" id="personalizacao" aria-labelledby="titulo-personalizacao">
+        <div class="wrap">
+          <article class="feature">
+            <div class="feature-text">
+              <p class="eyebrow">Personalização</p>
+              <h2 id="titulo-personalizacao">Com a cara da sua clínica</h2>
+              <p class="lede">Coloque o logotipo e a cor da clínica no sistema. E cada pessoa da equipe escolhe como prefere trabalhar, sem mudar nada para os colegas.</p>
+              <ul class="ticks">
+                <li><svg class="icon"><use href="#i-check" /></svg> Logotipo e cor da clínica, nos dois planos</li>
+                <li><svg class="icon"><use href="#i-check" /></svg> Modo claro ou escuro, ou o mesmo do aparelho</li>
+                <li><svg class="icon"><use href="#i-check" /></svg> Cinco paletas de cores e menu lateral ou superior</li>
+              </ul>
+              <div class="try" role="group" aria-labelledby="try-titulo">
+                <p class="try-title" id="try-titulo"><svg class="icon"><use href="#i-palette" /></svg> Experimente nesta página</p>
+                <div class="try-row">
+                  <span class="try-label">Modo</span>
+                  <button type="button" class="chip" data-theme-set="light" aria-pressed="false">Claro</button>
+                  <button type="button" class="chip" data-theme-set="dark" aria-pressed="false">Escuro</button>
+                </div>
+                <div class="try-row">
+                  <span class="try-label">Paleta</span>
+                  <button type="button" class="chip" data-palette-set="verde" aria-pressed="true"><span class="dot" data-palette="verde"></span>Verde Fichaclin</button>
+                  <button type="button" class="chip" data-palette-set="classico" aria-pressed="false"><span class="dot" data-palette="classico"></span>Clássico</button>
+                  <button type="button" class="chip" data-palette-set="azul" aria-pressed="false"><span class="dot" data-palette="azul"></span>Azul</button>
+                  <button type="button" class="chip" data-palette-set="rosa" aria-pressed="false"><span class="dot" data-palette="rosa"></span>Rosa</button>
+                  <button type="button" class="chip" data-palette-set="violeta" aria-pressed="false"><span class="dot" data-palette="violeta"></span>Violeta</button>
+                </div>
+              </div>
+            </div>
+            <figure class="shot">
+              <img src="/src/img/aparencia.webp" width="1600" height="1000" loading="lazy" decoding="async"
+                alt="Tela Aparência do Fichaclin, com a escolha do modo, das cinco paletas e da posição do menu (dados de demonstração)." />
+            </figure>
+          </article>
+        </div>
+      </section>
+
+      <!-- ============================== Planos ============================== -->
+      <section class="section" id="planos" aria-labelledby="titulo-planos">
+        <div class="wrap">
+          <header class="section-head center">
+            <p class="eyebrow">Planos</p>
+            <h2 id="titulo-planos">Escolha o seu plano</h2>
+            <p class="lede">Comece com {{TRIAL_DAYS}} dias grátis, sem cartão. O plano vale para todas as clínicas da conta.</p>
+          </header>
+          <div class="plans">
+{{PLANS}}
+          </div>
+          <div class="plan-notes">
+            <section class="note-card" aria-labelledby="titulo-essencial">
+              <h3 id="titulo-essencial">Todo plano inclui</h3>
+              <ul class="ticks">
+{{ESSENTIALS}}
+              </ul>
+            </section>
+            <section class="note-card" aria-labelledby="titulo-como">
+              <h3 id="titulo-como">Como funciona</h3>
+              <dl class="kv">
+                <dt>Teste grátis</dt>
+                <dd>{{TRIAL_DAYS}} dias, sem cartão, uma vez por conta. Se terminar sem assinatura, a conta fica somente leitura: nada é apagado e a exportação continua disponível.</dd>
+                <dt>Assinatura</dt>
+                <dd>Mensal. Ao assinar, a equipe do Fichaclin entra em contato para combinar o pagamento. Quem assina durante o teste não perde os dias que faltam.</dd>
+                <dt>Troca de plano</dt>
+                <dd>Para o plano maior vale na hora, com a diferença proporcional aos dias que faltam no ciclo. Para o menor, vale no ciclo seguinte.</dd>
+                <dt>Clínicas</dt>
+                <dd>{{CLINICS}}</dd>
+                <dt>Cancelamento</dt>
+                <dd>Quando quiser. A assinatura vale até o fim do período pago e depois a conta fica somente leitura.</dd>
+              </dl>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== Fale conosco ============================== -->
+      <section class="section alt" id="contato" aria-labelledby="titulo-contato">
+        <div class="wrap contact">
+          <div class="contact-text">
+            <p class="eyebrow">Fale conosco</p>
+            <h2 id="titulo-contato">Ficou com alguma dúvida?</h2>
+            <p class="lede">Escreva para a gente: sobre os planos, o uso em mais de uma clínica ou qualquer outra questão. A resposta vai para o e-mail que você informar.</p>
+          </div>
+          <form class="contact-form" id="form-contato">
+            <div class="field">
+              <label for="c-nome">Nome</label>
+              <input id="c-nome" name="name" type="text" autocomplete="name" required minlength="2" maxlength="120" />
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="c-email">E-mail</label>
+                <input id="c-email" name="email" type="email" autocomplete="email" required maxlength="254" />
+              </div>
+              <div class="field">
+                <label for="c-tel">Telefone <span class="optional">(opcional)</span></label>
+                <input id="c-tel" name="phone" type="tel" autocomplete="tel" inputmode="tel" minlength="8" maxlength="30" placeholder="(11) 90000-0000" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="c-msg">Mensagem</label>
+              <textarea id="c-msg" name="message" rows="5" required minlength="10" maxlength="4000"></textarea>
+            </div>
+            <!-- Campo-armadilha contra robôs: fica fora da tela e fora da navegação por teclado. -->
+            <div class="hp" aria-hidden="true">
+              <label for="c-site">Não preencha este campo</label>
+              <input id="c-site" name="website" type="text" tabindex="-1" autocomplete="off" />
+            </div>
+            <p class="lgpd">
+              <svg class="icon"><use href="#i-shieldCheck" /></svg>
+              <span>Usamos os dados deste formulário só para responder ao seu contato. Eles ficam guardados por até 180 dias, e você pode pedir a exclusão antes disso, por este mesmo formulário.</span>
+            </p>
+            <p class="form-status" id="contato-status" role="status" aria-live="polite"></p>
+            <button class="btn btn-primary btn-lg" type="submit">Enviar mensagem</button>
+            <noscript><p class="form-status error">Para enviar a mensagem por aqui, ative o JavaScript do navegador.</p></noscript>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-grid">
+        <div>
+          <span class="brand">
+            <svg class="brand-tooth" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+              <path class="t-body" d="M24 10.2c-2.6-2.3-6-3.1-8.6-2.3-4.3 1.4-5.2 6-4.3 10.3.7 3.4 2.1 5.2 2.6 8.6.7 4.3 1.4 9.3 3.6 9.3s2.6-5.3 3.5-8.7c.5-1.7 1.9-1.7 2.4 0 .9 3.4 1.3 8.7 3.5 8.7s2.9-5 3.6-9.3c.5-3.4 1.9-5.2 2.6-8.6.9-4.3 0-8.9-4.3-10.3-2.6-.8-6 0-8.6 2.3z" />
+              <path class="t-accent" d="M28.4 8.3c2.4-.3 5 .3 6.6 2.4" />
+            </svg>
+            <span class="brand-name">Ficha<span>clin</span></span>
+          </span>
+          <p class="footer-tag">Sistema de Gestão Odontológica</p>
+        </div>
+        <nav aria-label="Atalhos">
+          <ul class="footer-links">
+            <li><a href="#areas">Áreas</a></li>
+            <li><a href="#personalizacao">Personalização</a></li>
+            <li><a href="#planos">Planos</a></li>
+            <li><a href="#contato">Fale conosco</a></li>
+            <li><a href="{{APP_URL}}/">Entrar</a></li>
+            <li><a href="{{APP_URL}}/cadastro">Cadastrar</a></li>
+          </ul>
+        </nav>
+      </div>
+      <div class="wrap footer-legal">
+        <span>© {{YEAR}} Fichaclin</span>
+        <span>Uso restrito a profissionais e colaboradores de consultórios contratantes, maiores de 18 anos.</span>
+      </div>
+    </footer>
+
+    <a class="to-top" href="#inicio" hidden>
+      <svg class="icon"><use href="#i-arrowUp" /></svg><span class="sr-only">Voltar ao topo</span>
+    </a>
+    <script type="module" src="/src/site.ts"></script>
+  </body>
+</html>

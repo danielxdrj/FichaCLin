@@ -20,8 +20,13 @@ services:
       PUBLIC_URL: http://localhost:8080
 
   web:
+    build:
+      args:
+        APP_URL: http://localhost:8080
+        WWW_URL: http://localhost:8081
     ports: !override
-      - "8080:80" # http://localhost:8080
+      - "8080:80" # sistema: http://localhost:8080
+      - "8081:81" # site institucional: http://localhost:8081
 
   backup:
     environment:

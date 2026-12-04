@@ -1,6 +1,7 @@
 # Stack do Fichaclin (ADR-002): a MESMA estrutura roda localmente e na VPS (Portainer).
 #
-#   web     Caddy: HTTPS, front (build do Vite) e proxy de /api → api
+#   web     Caddy: HTTPS, front (build do Vite) e proxy de /api → api; também serve o site institucional
+#           (apps/site) no endereço WWW_ADDRESS
 #   api     backend Node (papel fichaclin_app, sujeito ao RLS). NÃO recebe a credencial do dono do banco.
 #   migrate job que aplica as migrações com o papel dono e termina antes da api subir
 #           (também é o container para rodar os CLIs de operação: user:create, reset-link)
@@ -24,7 +25,8 @@ x-api-env: &api-env
   TOTP_ENC_KEYS: ${TOTP_ENC_KEYS:-}
   DPO_NAME: ${DPO_NAME:-Encarregado (a definir)}
   DPO_EMAIL: ${DPO_EMAIL:-encarregado@fichaclin.example}
-  # Caixa da equipe do Fichaclin que recebe os pedidos de assinatura (vazia = o pedido fica só no sistema).
+  # Caixa da equipe do Fichaclin que recebe os pedidos de assinatura e as mensagens do Fale conosco do site
+  # (vazia = ficam só no sistema).
   CONTACT_EMAIL: ${CONTACT_EMAIL:-}
 
 # Variáveis do job de migração e dos CLIs: papel dono (só aqui).
@@ -81,9 +83,15 @@ services:
     build:
       context: .
       dockerfile: deploy/web.Dockerfile
+      args:
+        # Endereços gravados no site institucional na hora do build: o do sistema (botões Entrar, Cadastrar e
+        # dos planos) e o do próprio site (link canônico e sitemap).
+        APP_URL: ${PUBLIC_URL:-https://${SITE_ADDRESS:-localhost}}
+        WWW_URL: ${WWW_URL:-}
     restart: unless-stopped
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      WWW_ADDRESS: ${WWW_ADDRESS:-:81}
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
