@@ -28,7 +28,8 @@ o mesmo link com `&assinar=1` em "Assinar agora".
   seed de desenvolvimento e o de demonstração (`npm run db:seed` e `npm run db:seed:demo`). Nunca use tela com
   paciente real. Formato: WebP, 1600 px de largura (a do início, 1800 px).
 - **"Em breve".** Recurso que está no catálogo de planos mas ainda não funciona para o cliente aparece com a
-  etiqueta "em breve" (lista `EM_BREVE` no `vite.config.ts`). Hoje: automações (o envio dos lembretes ainda não
+  etiqueta "em breve", no site e no sistema. A lista é uma só: `COMING_SOON`, em
+  `apps/api/src/domain/entitlements.ts`. Hoje: automações (o envio dos lembretes ainda não
   foi ligado) e leitura de radiografia por IA (desligada no servidor por padrão, ADR-005). Quando entrar em
   operação, tire da lista.
 - **Sem script dentro do HTML.** A política de segurança do servidor (`deploy/Caddyfile`) só aceita script de

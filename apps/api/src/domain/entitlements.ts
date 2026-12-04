@@ -24,6 +24,15 @@ export const FEATURE_LABEL: Record<ExtraFeature, string> = {
 };
 
 /**
+ * Recursos do catálogo que ainda não estão em operação para o cliente. O catálogo marca cada um com
+ * `comingSoon`, e a tela de planos, o cadastro e o site mostram "em breve", para não prometer o que a pessoa não
+ * vai encontrar ao entrar. Quando o recurso entrar em operação, tire daqui (é o único lugar).
+ * - automations: a tela de Automações existe, mas o envio dos lembretes ainda não foi ligado.
+ * - ai_radiografia: desligada no servidor por padrão (AI_RADIOGRAPH_ENABLED; ver ADR-005).
+ */
+export const COMING_SOON: ReadonlySet<ExtraFeature> = new Set<ExtraFeature>(['automations', 'ai_radiografia']);
+
+/**
  * Planos: Simples e Max (decisão do produto, 04/12/2026; antes "Tradicional" e "Master" — o nome mudou para não
  * confundir com o Master, que é quem administra a conta).
  * - Simples: identidade visual; sem automações.
@@ -92,7 +101,7 @@ export function planCatalog() {
       key,
       label: PLAN_LABEL[key],
       monthlyPriceCents: PLAN_PRICE_CENTS[key],
-      features: PLAN_FEATURES[key].map((f) => ({ key: f, label: FEATURE_LABEL[f] })),
+      features: PLAN_FEATURES[key].map((f) => ({ key: f, label: FEATURE_LABEL[f], comingSoon: COMING_SOON.has(f) })),
     })),
   };
 }

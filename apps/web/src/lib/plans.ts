@@ -6,7 +6,8 @@ export interface PlanInfo {
   key: PlanKey;
   label: string;
   monthlyPriceCents: number;
-  features: { key: string; label: string }[];
+  /** `comingSoon`: o recurso faz parte do plano, mas ainda não está em operação (a tela mostra "em breve"). */
+  features: { key: string; label: string; comingSoon: boolean }[];
 }
 /** Catálogo público dos planos (GET /api/plans). Os preços têm uma fonte só: a API (domain/entitlements.ts). */
 export interface PlanCatalog {

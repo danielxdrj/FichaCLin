@@ -51,6 +51,9 @@ describe('Catálogo dos planos', () => {
     const featuresOf = (key: string) => r.body.plans.find((p: any) => p.key === key).features.map((f: any) => f.key);
     expect(featuresOf('simples')).toEqual(['branding']);
     expect(featuresOf('max')).toEqual(['branding', 'automations', 'ai_radiografia', 'model3d']);
+    // O que ainda não está em operação sai marcado, para as telas e o site mostrarem "em breve".
+    const soon = r.body.plans.find((p: any) => p.key === 'max').features.filter((f: any) => f.comingSoon).map((f: any) => f.key);
+    expect(soon).toEqual(['automations', 'ai_radiografia']);
     expect(r.body.essentials).toContain('Exportação de todos os dados');
   });
 
