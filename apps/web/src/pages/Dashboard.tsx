@@ -19,9 +19,11 @@ interface Dashboard {
 }
 interface Onboarding { steps: { key: string; done: boolean }[]; done: number; total: number; dismissedAt: string | null }
 
-const STATUS_TONE: Record<string, ['ok' | 'warn' | 'bad' | 'info' | 'off', string]> = {
-  agendado: ['warn', 'Aguardando confirmação'],
-  confirmado: ['info', 'Confirmado'],
+type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'off';
+/** Situação do compromisso: tom, texto e ícone (o mesmo tom marca o contador do dia). */
+const STATUS_TONE: Record<string, [Tone, string, string?]> = {
+  agendado: ['warn', 'Aguardando confirmação', 'hourglass'],
+  confirmado: ['info', 'Confirmado', 'calendarCheck'],
   concluido: ['ok', 'Atendido'],
   faltou: ['bad', 'Faltou'],
   cancelado: ['off', 'Cancelado'],
@@ -164,10 +166,10 @@ export function DashboardPage() {
             {t && (
               <dl className="day-summary">
                 <div><dt>Consultas</dt><dd>{t.total}</dd></div>
-                <div><dt>Confirmadas</dt><dd>{t.confirmed}</dd></div>
-                <div><dt>Aguardando confirmação</dt><dd>{t.pending}</dd></div>
-                <div><dt>Atendidas</dt><dd>{t.done}</dd></div>
-                <div><dt>Faltas</dt><dd>{t.noShow}</dd></div>
+                <div><dt><i className="mark info" aria-hidden="true" />Confirmadas</dt><dd>{t.confirmed}</dd></div>
+                <div><dt><i className="mark warn" aria-hidden="true" />Aguardando confirmação</dt><dd>{t.pending}</dd></div>
+                <div><dt><i className="mark ok" aria-hidden="true" />Atendidas</dt><dd>{t.done}</dd></div>
+                <div><dt><i className="mark bad" aria-hidden="true" />Faltas</dt><dd>{t.noShow}</dd></div>
               </dl>
             )}
             {!today ? (
@@ -180,32 +182,38 @@ export function DashboardPage() {
             ) : (
               <div role="list">
                 {today.map((a) => {
-                  const [tone, label] = STATUS_TONE[a.status] ?? ['off', a.status];
+                  const [tone, label, icon] = STATUS_TONE[a.status] ?? ['off', a.status];
                   const isNow = new Date(a.startsAt).getTime() <= now && new Date(a.endsAt).getTime() > now && a.status !== 'cancelado';
                   const open = a.status === 'agendado' || a.status === 'confirmado';
                   // Presença e falta só fazem sentido para atendimento de paciente.
                   const attendable = Boolean(a.patientId) && (a.kind === 'consulta' || a.kind === 'retorno');
                   const who = a.patientSocialName || a.patientName;
                   return (
-                    <div key={a.id} role="listitem" className={`appt${isNow ? ' is-now' : ''}`}>
+                    <div key={a.id} role="listitem" className={`appt${isNow ? ' is-now' : ''}${a.status === 'concluido' || a.status === 'faltou' ? ' is-past' : ''}`}>
                       <time dateTime={a.startsAt}>{formatTime(a.startsAt)}<small>{formatTime(a.endsAt)}</small></time>
                       <div className="appt-main">
-                        {a.patientId && who ? <Link to={`/pacientes/${a.patientId}`}>{who}</Link> : <b>{a.title}</b>}
+                        <div className="appt-who">
+                          {a.patientId && who ? <Link to={`/pacientes/${a.patientId}`}>{who}</Link> : <b>{a.title}</b>}
+                          {isNow && <span className="now-tag">Em atendimento</span>}
+                        </div>
                         <span>{a.patientId ? a.title : ''}{a.professionalName ? `${a.patientId ? ', ' : ''}${a.professionalName}` : ''}</span>
                       </div>
                       <div className="appt-actions">
                         {a.kind === 'lembrete' ? (
                           <span className="tag">Lembrete</span>
-                        ) : canWrite && open && attendable ? (
-                          <>
-                            {a.status === 'agendado' && (
-                              <Button size="sm" busy={busyId === a.id} onClick={() => setStatus(a, 'confirmado', 'Consulta confirmada')}>Confirmar</Button>
-                            )}
-                            <Button size="sm" disabled={busyId === a.id} onClick={() => setStatus(a, 'concluido', 'Atendimento registrado')}>Atendido</Button>
-                            <Button size="sm" variant="ghost" disabled={busyId === a.id} onClick={() => setStatus(a, 'faltou', 'Falta registrada')}>Faltou</Button>
-                          </>
                         ) : (
-                          <Status tone={tone}>{label}</Status>
+                          <>
+                            <Status tone={tone} icon={icon}>{label}</Status>
+                            {canWrite && open && attendable && (
+                              <>
+                                {a.status === 'agendado' && (
+                                  <Button size="sm" icon="check" busy={busyId === a.id} onClick={() => setStatus(a, 'confirmado', 'Consulta confirmada')}>Confirmar</Button>
+                                )}
+                                <Button size="sm" disabled={busyId === a.id} onClick={() => setStatus(a, 'concluido', 'Atendimento registrado')}>Atendido</Button>
+                                <Button size="sm" variant="ghost" disabled={busyId === a.id} onClick={() => setStatus(a, 'faltou', 'Falta registrada')}>Faltou</Button>
+                              </>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
@@ -218,8 +226,8 @@ export function DashboardPage() {
 
         <aside className="dash-side">
           {data?.clinical && data.clinical.drafts > 0 && (
-            <section className="side-block">
-              <h2>Rascunhos para assinar ({data.clinical.drafts})</h2>
+            <section className="panel">
+              <div className="panel-head"><h2>Rascunhos para assinar ({data.clinical.drafts})</h2></div>
               <div className="mini-list">
                 {data.clinical.items.map((d) => (
                   <Link key={d.id} to={`/pacientes/${d.patientId}/historico`}>
@@ -231,9 +239,20 @@ export function DashboardPage() {
             </section>
           )}
 
+          {data?.patients && (
+            <section className="panel">
+              <div className="panel-head"><h2>Indicadores</h2></div>
+              <dl className="figures">
+                <div><dt>Pacientes ativos</dt><dd>{data.patients.active}</dd></div>
+                <div><dt>Novos em 30 dias</dt><dd>{data.patients.new30}</dd></div>
+                <div><dt>Faltas em 30 dias</dt><dd>{data.agenda?.noShows30 ?? 0}</dd></div>
+              </dl>
+            </section>
+          )}
+
           {nextDays.length > 0 && (
-            <section className="side-block">
-              <h2>Próximos dias</h2>
+            <section className="panel">
+              <div className="panel-head"><h2>Próximos dias</h2></div>
               <div className="mini-list">
                 {nextDays.slice(0, 5).map((a) => (
                   <div key={a.id}>
@@ -245,31 +264,19 @@ export function DashboardPage() {
             </section>
           )}
 
-          {data?.patients && (
-            <section className="side-block">
-              <h2>Indicadores</h2>
-              <dl className="kv">
-                <dt>Pacientes ativos</dt><dd className="num">{data.patients.active}</dd>
-                <dt>Novos em 30 dias</dt><dd className="num">{data.patients.new30}</dd>
-                <dt>Faltas em 30 dias</dt><dd className="num">{data.agenda?.noShows30 ?? 0}</dd>
-              </dl>
-            </section>
-          )}
-
           {data && data.support.open > 0 && (
-            <section className="side-block">
-              <h2>Suporte</h2>
-              <p className="muted" style={{ fontSize: 13 }}>
+            <section className="panel">
+              <div className="panel-head"><h2>Suporte</h2><Link to="/suporte">Ver chamados</Link></div>
+              <p className="panel-pad muted" style={{ fontSize: 13.5 }}>
                 {data.support.open} {data.support.open === 1 ? 'chamado aberto' : 'chamados abertos'}
                 {data.support.waiting > 0 && <>, {data.support.waiting} aguardando sua resposta</>}.
               </p>
-              <Link to="/suporte" style={{ fontSize: 13 }}>Ver chamados</Link>
             </section>
           )}
 
           {data?.activity && data.activity.length > 0 && (
-            <section className="side-block">
-              <h2>Atividade recente</h2>
+            <section className="panel">
+              <div className="panel-head"><h2>Atividade recente</h2></div>
               <div className="mini-list">
                 {data.activity.map((e) => (
                   <div key={e.id}>
@@ -279,7 +286,7 @@ export function DashboardPage() {
                   </div>
                 ))}
               </div>
-              <Link to="/auditoria" style={{ fontSize: 13, marginTop: 8, display: 'inline-block' }}>Ver auditoria completa</Link>
+              <div className="panel-foot"><Link to="/auditoria">Ver auditoria completa</Link></div>
             </section>
           )}
         </aside>

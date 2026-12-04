@@ -2,8 +2,8 @@
  * Fichaclin — tokens do sistema visual.
  *
  * Três camadas:
- * 1. Base neutra por modo: claro (branco levemente aquecido) e escuro (grafite). É a mesma em todas as
- *    paletas: a paleta aparece nos destaques e nos elementos interativos, nunca no fundo.
+ * 1. Base neutra por modo: claro (cinza frio com superfícies brancas, padrão "Clean SaaS") e escuro (grafite).
+ *    É a mesma em todas as paletas: a paleta aparece nos destaques e nos elementos interativos, nunca no fundo.
  * 2. Paleta: só valores crus, num bloco [data-palette='…']: --pal-l-* (modo claro), --pal-d-* (modo
  *    escuro) e --pal-brand-* (painel da tela de entrada). Nova paleta = um bloco novo; nada mais muda.
  * 3. Tokens semânticos (--color-primary, --nav-active-bg, --focus-ring…): o que os componentes usam.
@@ -21,21 +21,22 @@
    1. Base neutra (modo claro) e elementos que não dependem da paleta
    ===================================================================== */
 :root {
-  --neutral-bg: #faf9f6;
+  --neutral-bg: #f6f7f9;
   --neutral-surface: #ffffff;
-  --neutral-surface-alt: #f4f3ef;
-  --neutral-border: #e5e3dd;
-  --neutral-border-strong: #cfcbc2;
-  --input-border: #8a9395;
+  --neutral-surface-alt: #f2f4f7;
+  --neutral-border: #e3e6eb;
+  --neutral-border-strong: #cdd2da;
+  --input-border: #8a929e;
 
-  --text-default: #17282b;
-  --text-muted: #46555a;
-  --text-subtle: #5f6c6f;
+  --text-default: #14181f;
+  --text-muted: #4b5462;
+  --text-subtle: #5d6673;
 
-  --sidebar-bg: #f4f3ef;
-  --sidebar-text: #3e4d51;
-  --sidebar-text-strong: #17282b;
-  --sidebar-border: #e5e3dd;
+  /* Menu lateral claro: branco, separado do conteúdo por uma borda fina. */
+  --sidebar-bg: #ffffff;
+  --sidebar-text: #4b5462;
+  --sidebar-text-strong: #14181f;
+  --sidebar-border: #e3e6eb;
 
   /* Estados */
   --success: #1d7a4e;
@@ -89,16 +90,19 @@
   /* Fundo atrás de diálogos e da gaveta do menu */
   --scrim: rgba(12, 16, 18, 0.5);
 
-  /* Tipografia: fontes do sistema (nenhum arquivo externo). Números tabulares em horários e tabelas. */
-  --font: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif;
-  --font-display: 'Inter', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif;
+  /* Tipografia: Geist, servida pelo próprio app (@fontsource-variable/geist, sem serviço externo); as fontes do
+     sistema ficam de reserva. Números tabulares em horários, contadores e tabelas. */
+  --font: 'Geist Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif;
+  --font-display: 'Geist Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif;
   --fs-xs: 12px;
   --fs-sm: 13px;
   --fs-md: 14px;
   --fs-lg: 16px;
   --fs-xl: 19px;
-  --fs-2xl: 23px;
+  --fs-2xl: 26px;
   --fs-3xl: 30px;
+  --fs-figure: 24px; /* contadores e indicadores */
+  --fs-figure-lg: 28px;
 
   /* Espaçamento (múltiplos de 4) */
   --sp-1: 4px;
@@ -111,7 +115,8 @@
   --sp-10: 40px;
 
   /* Forma: controles levemente arredondados; painéis um pouco mais. */
-  --radius: 6px;
+  --radius-sm: 7px;
+  --radius: 9px;
   --radius-lg: 10px;
   --radius-pill: 999px;
 

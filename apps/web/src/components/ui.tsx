@@ -93,8 +93,9 @@ export function Button({
 }
 
 /**
- * Bloco de conteúdo com título. Desenhado como seção plana (título + linha fina), sem moldura:
- * a página não vira uma pilha de cartões. Para uma caixa com borda de fato, use a classe .panel.
+ * Painel com título (padrão "Clean SaaS"): superfície branca com borda fina, cabeçalho com o título à esquerda e
+ * a ação à direita. Não coloque um Card dentro de outro: subdivida com linhas finas.
+ * bodyClass="" deixa o conteúdo encostar nas bordas (tabelas e listas de linhas).
  */
 export function Card({ title, actions, children, bodyClass }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; bodyClass?: string }) {
   const body = bodyClass === undefined || bodyClass === 'card-body' ? 'block-body' : bodyClass;
@@ -183,9 +184,15 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
   );
 }
 
-/** Status com texto + forma (ok = círculo cheio, warn = losango, bad = quadrado, off = círculo vazado). */
-export function Status({ tone, children }: { tone: 'ok' | 'warn' | 'bad' | 'info' | 'off'; children: ReactNode }) {
-  return <span className={`status ${tone}`}>{children}</span>;
+const STATUS_ICON = { ok: 'statusOk', warn: 'clock', bad: 'statusBad', info: 'info', off: 'statusOff' } as const;
+
+/**
+ * Situação: etiqueta com ícone + texto no tom do estado (nunca só pela cor). O ícone padrão vem do tom
+ * (ok = círculo com visto, warn = relógio, bad = círculo com x, info = i, off = círculo com traço); `icon` troca
+ * quando o significado pede outro (ex.: "Confirmado" com calendário, "Aguardando confirmação" com ampulheta).
+ */
+export function Status({ tone, icon, children }: { tone: 'ok' | 'warn' | 'bad' | 'info' | 'off'; icon?: string; children: ReactNode }) {
+  return <span className={`status ${tone}`}><Icon name={icon ?? STATUS_ICON[tone]} size={14} />{children}</span>;
 }
 
 export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
