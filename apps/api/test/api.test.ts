@@ -412,7 +412,7 @@ describe('Cadastro do cliente e dispositivo lembrado', () => {
   it('cria conta com 7 dias grátis, já dentro do consultório, sem exigir 2FA', async () => {
     const r = await app.inject({
       method: 'POST', url: '/api/auth/signup', headers: { 'x-fichaclin': '1' },
-      payload: { name: 'Cliente Novo', email: 'cliente.novo@dev.fichaclin.test', password: 'senha-teste-123', clinicName: 'Consultório Novo', cro: 'CRO-SP 12345', acceptTerms: true },
+      payload: { name: 'Cliente Novo', email: 'cliente.novo@dev.fichaclin.test', password: 'senha-teste-123', clinicName: 'Consultório Novo', cro: 'CRO-SP 12345', plan: 'simples', acceptTerms: true },
     });
     expect(r.statusCode).toBe(201);
     const cookie = String(r.headers['set-cookie']).split(';')[0];
@@ -421,7 +421,7 @@ describe('Cadastro do cliente e dispositivo lembrado', () => {
     expect(me.pendingLegal).toEqual([]);
     // Quem contrata é Master da conta; por ter informado o CRO, também atende como dentista e já entra no consultório.
     expect(me.current).toMatchObject({ role: 'dentist', master: true, billingStatus: 'trial' });
-    expect(me.masterOf).toEqual([{ accountId: me.current.accountId, name: 'Consultório Novo', responsible: true }]);
+    expect(me.masterOf).toEqual([{ accountId: me.current.accountId, name: 'Consultório Novo', responsible: true, planPending: false }]);
     const clinic = (await inject(cookie, 'GET', '/api/clinic')).body;
     const days = (new Date(clinic.trialEndsAt).getTime() - Date.now()) / 86400000;
     expect(days).toBeGreaterThan(6.9);

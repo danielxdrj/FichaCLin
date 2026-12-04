@@ -99,3 +99,6 @@ Nenhuma diverge do PDF; todas reaproveitam permissões e regras de isolamento j�
 - Não diverge do PDF, mas cria obrigações: o aceite dos Termos e da Política é registrado no próprio cadastro
   (REQ-03), e o DPA (REQ-02) continua pendente até um Master aceitar em Workspace · Clínicas · Dados e identidade.
 - **Pendente:** confirmação de e-mail e limite de tentativas no cadastro (proteção contra abuso).
+- **04/12/2026:** o plano (Simples ou Max) é escolhido no cadastro, pelo link do site, ou no primeiro acesso; o
+  teste começa na escolha e vale uma vez por conta. Conta sem plano fica somente leitura, como a de teste vencido:
+  consulta e exportação continuam (REQ-32). Os lembretes do teste por e-mail não levam dado de paciente.

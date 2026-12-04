@@ -10,22 +10,27 @@
  * - Exceções por conta ficam em `accounts.feature_overrides` (só o operador altera).
  * - Situação indeterminada (plano desconhecido, plano ainda não escolhido ou conta sem situação): extras
  *   desligados, essenciais preservados — comportamento seguro.
+ * - Conta que ainda não escolheu o plano (e nunca começou o teste): fica somente leitura até o responsável pela
+ *   assinatura escolher; a escolha inicia o teste grátis (ver `accountState`).
  */
-export const EXTRA_FEATURES = ['branding', 'automations', 'ai_radiografia'] as const;
+export const EXTRA_FEATURES = ['branding', 'automations', 'ai_radiografia', 'model3d'] as const;
 export type ExtraFeature = (typeof EXTRA_FEATURES)[number];
 
 export const FEATURE_LABEL: Record<ExtraFeature, string> = {
   branding: 'Personalização visual (logotipo e cor)',
   automations: 'Automações (lembretes de consulta por e-mail e WhatsApp)',
   ai_radiografia: 'Leitura de radiografia por IA (sugestões para o dentista revisar)',
+  model3d: 'Modelo 3D da arcada',
 };
 
 /**
  * Planos: Simples e Max (decisão do produto, 04/12/2026; antes "Tradicional" e "Master" — o nome mudou para não
  * confundir com o Master, que é quem administra a conta).
  * - Simples: identidade visual; sem automações.
- * - Max: identidade visual, automações e leitura de radiografia por IA (esta também depende de o servidor ter a
- *   leitura ligada; ver config.aiRadiograph).
+ * - Max: identidade visual, automações, Modelo 3D e leitura de radiografia por IA (esta também depende de o
+ *   servidor ter a leitura ligada; ver config.aiRadiograph).
+ * - O Modelo 3D é uma forma de VER o odontograma, desenhada no navegador: não tem rota própria. Por isso o
+ *   recurso `model3d` só abre ou fecha a aba na tela; o dado mostrado é o do odontograma, que é essencial.
  */
 export const PLANS = ['simples', 'max'] as const;
 export type Plan = (typeof PLANS)[number];
@@ -34,8 +39,48 @@ export const PLAN_LABEL: Record<Plan, string> = { simples: 'Simples', max: 'Max'
 const KNOWN_PLANS = new Set<string>(PLANS);
 const PLAN_FEATURES: Record<string, ExtraFeature[]> = {
   simples: ['branding'],
-  max: ['branding', 'automations', 'ai_radiografia'],
+  max: ['branding', 'automations', 'ai_radiografia', 'model3d'],
 };
+
+/**
+ * Preços (fonte única: a API, as telas e o site leem daqui). Valores mensais em centavos, definidos em
+ * 04/12/2026: Simples R$ 89,90 e Max R$ 149,90. O plano inclui 1 clínica; o valor da clínica adicional ainda
+ * não foi definido (null = "Consulte").
+ */
+export const PLAN_PRICE_CENTS: Record<Plan, number> = { simples: 8990, max: 14990 };
+export const INCLUDED_CLINICS = 1;
+export const ADDITIONAL_CLINIC_PRICE_CENTS: number | null = null;
+/** Teste grátis: dias corridos a partir da escolha do plano, sem cartão, uma vez por conta. */
+export const TRIAL_DAYS = 7;
+
+/** O que todo plano tem. Nunca depende de contratação (ver o comentário no topo). */
+export const ESSENTIALS = [
+  'Prontuário, odontograma e anamnese',
+  'Agenda',
+  'Radiografias',
+  'Consentimentos',
+  'Exportação de todos os dados',
+  'Auditoria e segurança',
+  'Suporte',
+] as const;
+
+export const isPlan = (v: unknown): v is Plan => typeof v === 'string' && KNOWN_PLANS.has(v);
+
+/** Catálogo público dos planos: o que a tela de cadastro, o Workspace e o site mostram. */
+export function planCatalog() {
+  return {
+    trialDays: TRIAL_DAYS,
+    includedClinics: INCLUDED_CLINICS,
+    additionalClinicPriceCents: ADDITIONAL_CLINIC_PRICE_CENTS,
+    essentials: [...ESSENTIALS],
+    plans: PLANS.map((key) => ({
+      key,
+      label: PLAN_LABEL[key],
+      monthlyPriceCents: PLAN_PRICE_CENTS[key],
+      features: PLAN_FEATURES[key].map((f) => ({ key: f, label: FEATURE_LABEL[f] })),
+    })),
+  };
+}
 
 export interface Limits {
   /** Máximo de usuários ativos + convites pendentes. null = sem limite. */
@@ -45,6 +90,35 @@ export interface Limits {
 export interface Entitlements {
   features: ExtraFeature[];
   limits: Limits;
+}
+
+/** Colunas da conta de que a situação efetiva depende (calculadas no banco: usam o now() do Postgres). */
+export interface AccountStateRow {
+  billing_status: 'trial' | 'active' | 'suspended';
+  suspension_reason: string | null;
+  /** Em teste, com a data de fim já passada. */
+  trial_expired: boolean;
+  /** Em teste, sem plano e sem data de fim: a pessoa se cadastrou e ainda não escolheu o plano. */
+  plan_pending: boolean;
+}
+
+const trialExpiredSql = (a: string) => `(${a}.billing_status = 'trial' AND ${a}.trial_ends_at IS NOT NULL AND ${a}.trial_ends_at <= now())`;
+/** SQL (booleano) de "a conta ainda não escolheu o plano", para a tabela `accounts` com o apelido dado. */
+export const planPendingSql = (a: string) => `(${a}.billing_status = 'trial' AND ${a}.trial_ends_at IS NULL AND ${a}.plan IS NULL)`;
+/** SQL das duas colunas calculadas de `AccountStateRow`. */
+export const accountStateSql = (a: string) => `${trialExpiredSql(a)} AS trial_expired, ${planPendingSql(a)} AS plan_pending`;
+/** SQL da situação efetiva (a mesma regra de `accountState`), para listas que não carregam a conta inteira. */
+export const effectiveStatusSql = (a: string) =>
+  `CASE WHEN ${trialExpiredSql(a)} OR ${planPendingSql(a)} THEN 'suspended' ELSE ${a}.billing_status END`;
+
+/**
+ * Situação EFETIVA da conta. Teste vencido já conta como suspenso antes mesmo de a rotina gravar a mudança, e
+ * conta sem plano escolhido fica somente leitura (motivo `plan_required`) até a escolha.
+ */
+export function accountState(r: AccountStateRow): { status: 'trial' | 'active' | 'suspended'; reason: string | null } {
+  if (r.plan_pending) return { status: 'suspended', reason: 'plan_required' };
+  if (r.trial_expired) return { status: 'suspended', reason: 'trial_expired' };
+  return { status: r.billing_status, reason: r.suspension_reason };
 }
 
 export interface EntitlementInput {

@@ -483,7 +483,7 @@ describe('Convites (o dono não define senha de ninguém)', () => {
     const { session: dono } = await h.signup('dono.cro@dev.fichaclin.test', 'Consultório CRO');
     // Conta já existente e sem CRO (contratou outra conta só para administrar, sem atender).
     const reg = await h.anon('POST', '/api/auth/signup', {
-      name: 'Pessoa Sem CRO', email: 'sem.cro@dev.fichaclin.test', password: 'senha-teste-123', clinicName: 'Consultório Sem CRO', acceptTerms: true,
+      name: 'Pessoa Sem CRO', email: 'sem.cro@dev.fichaclin.test', password: 'senha-teste-123', clinicName: 'Consultório Sem CRO', plan: 'simples', acceptTerms: true,
     });
     expect(reg.status).toBe(201);
     const sem = h.session(String(reg.headers['set-cookie']).split(';')[0]);

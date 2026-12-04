@@ -1,4 +1,4 @@
-import { ACTION_LABEL, CANCEL_REASON_LABEL, formatDateTime, roleLabel } from './format';
+import { ACTION_LABEL, CANCEL_REASON_LABEL, formatDateTime, PLAN_LABEL, roleLabel } from './format';
 
 /**
  * Regras de detalhamento da Auditoria: transforma um evento (ação + metadados gravados pela API) numa frase
@@ -167,6 +167,10 @@ for (const [prefix, verb] of [
 
 // Eventos da conta: aparecem na auditoria de cada clínica dela (quem ganha ou perde poder sobre a clínica).
 DESCRIBE['clinic.created'] = (_e, who) => ({ sentence: `${who} criou esta clínica na conta.`, lines: [] });
+DESCRIBE['account.plan_chosen'] = (e, who) => ({
+  sentence: `${who} escolheu o plano ${PLAN_LABEL[e.metadata?.plan] ?? 'da conta'}. O plano vale para todas as clínicas da conta.`,
+  lines: e.metadata?.trialEndsAt ? [['Teste grátis até', formatDateTime(e.metadata.trialEndsAt)]] : [],
+});
 DESCRIBE['account.master_added'] = (_e, who) => ({
   sentence: `${who} tornou uma pessoa Master da conta: ela passa a administrar todas as clínicas da conta.`, lines: [],
 });

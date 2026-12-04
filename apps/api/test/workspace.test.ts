@@ -36,7 +36,7 @@ const userId = async (email: string) => (await owner.query('SELECT id FROM users
 
 /** Contrata uma conta sem informar CRO: a pessoa é só Master (não atende). */
 async function contractWithoutCro(email: string, clinicName: string) {
-  const r = await h.anon('POST', '/api/auth/signup', { name: 'Gestora Fictícia', email, password: PASSWORD, clinicName, acceptTerms: true });
+  const r = await h.anon('POST', '/api/auth/signup', { name: 'Gestora Fictícia', email, password: PASSWORD, clinicName, plan: 'simples', acceptTerms: true });
   expect(r.status).toBe(201);
   expect(r.body.attends).toBe(false);
   const session = h.session(cookieOf(r));
@@ -74,7 +74,7 @@ describe('Entrada: Master vai para o workspace; atendimento exige função', () 
     const { session, accountId, clinicId, me } = await contractWithoutCro('gestora@dev.fichaclin.test', 'Rede Gestora');
     expect(me.current).toBeNull();
     expect(me.clinics).toEqual([]);
-    expect(me.masterOf).toEqual([{ accountId, name: 'Rede Gestora', responsible: true }]);
+    expect(me.masterOf).toEqual([{ accountId, name: 'Rede Gestora', responsible: true, planPending: false }]);
 
     // Não entra no atendimento sem função...
     const enter = await session.call('POST', '/api/auth/select-clinic', { clinicId });
@@ -300,7 +300,7 @@ describe('Clínicas da conta e acesso por clínica', () => {
 
       expect((await master.call('POST', masters, { userId: ana.userId })).status).toBe(201);
       expect((await master.call('POST', masters, { userId: ana.userId })).status).toBe(409);
-      expect((await ana.session.call('GET', '/api/auth/me')).body.masterOf).toEqual([{ accountId, name: 'Rede Unidade Centro', responsible: false }]);
+      expect((await ana.session.call('GET', '/api/auth/me')).body.masterOf).toEqual([{ accountId, name: 'Rede Unidade Centro', responsible: false, planPending: false }]);
       // A Ana (Master comum) administra as clínicas e promove a Bia...
       expect((await ana.session.manage(clinic2, 'GET', '/api/users')).status).toBe(200);
       expect((await ana.session.call('POST', masters, { userId: bia.userId })).status).toBe(201);

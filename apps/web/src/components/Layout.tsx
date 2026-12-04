@@ -37,6 +37,7 @@ export function Layout() {
   const roleText = `${ROLE_LABEL[cur.role] ?? cur.role}${cur.master ? ' · Master' : ''}`;
   const suspended = cur.billingStatus === 'suspended';
   const trialEnded = suspended && cur.suspensionReason === 'trial_expired';
+  const planRequired = suspended && cur.suspensionReason === 'plan_required';
   const trialEnding = cur.billingStatus === 'trial' && cur.trialDaysLeft !== null && cur.trialDaysLeft <= 2;
   // Na própria lista de pacientes a busca da página já faz esse papel.
   const showSearch = can('patients:read') && location.pathname !== '/pacientes';
@@ -108,6 +109,15 @@ export function Layout() {
       )}
       pill={trialPill}
       notices={<>
+        {planRequired && (
+          <div className="notice-bar warning" role="status">
+            <Icon name="info" size={16} />
+            {cur.master
+              ? <><span><strong>Escolha o plano da conta.</strong> Até lá, o consultório fica só para consulta.</span>
+                  <span className="spacer" /><NavLink to="/workspace/plano">Escolher o plano</NavLink></>
+              : <span><strong>A assinatura desta clínica não está ativa.</strong> Fale com o responsável.</span>}
+          </div>
+        )}
         {trialEnded && (
           <div className="notice-bar danger" role="alert">
             <Icon name="lock" size={16} />
@@ -116,7 +126,7 @@ export function Layout() {
             {cur.master && <><span className="spacer" /><NavLink to="/workspace">Contratar</NavLink></>}
           </div>
         )}
-        {suspended && !trialEnded && (
+        {suspended && !trialEnded && !planRequired && (
           <div className="notice-bar danger" role="alert">
             <Icon name="lock" size={16} />
             <span><strong>Consultório suspenso por inadimplência.</strong> Acesso somente leitura; a exportação e o suporte continuam disponíveis.</span>

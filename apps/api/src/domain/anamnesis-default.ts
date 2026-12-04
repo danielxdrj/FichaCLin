@@ -13,5 +13,3 @@ export const DEFAULT_ANAMNESIS = {
     { id: 'queixa', section: 'Histórico odontológico', text: 'Qual a queixa principal?', type: 'text', alert: false },
   ],
 };
-
-export const TRIAL_DAYS = 7;

@@ -84,7 +84,7 @@ describe('Auditoria detalhada', () => {
 
 describe('Planos e automações', () => {
   it('Master inclui automações; Tradicional (e o antigo "essencial") não', () => {
-    expect(entitlements({ status: 'active', plan: 'max', overrides: {} }).features).toEqual(['branding', 'automations', 'ai_radiografia']);
+    expect(entitlements({ status: 'active', plan: 'max', overrides: {} }).features).toEqual(['branding', 'automations', 'ai_radiografia', 'model3d']);
     expect(entitlements({ status: 'active', plan: 'simples', overrides: {} }).features).toEqual(['branding']);
     expect(entitlements({ status: 'trial', plan: 'simples', overrides: {} }).features).toEqual(['branding']);
     // Nomes antigos deixaram de existir (a migração converte); plano ainda não escolhido não libera extras.

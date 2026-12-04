@@ -101,6 +101,7 @@ export const ACTION_LABEL: Record<string, string> = {
   'invitation.revoke': 'Cancelou convite',
   'membership.cli': 'Vínculo criado pela operação do Fichaclin',
   'clinic.created': 'Criou a clínica na conta',
+  'account.plan_chosen': 'Escolheu o plano da conta',
   'account.master_added': 'Tornou uma pessoa Master da conta',
   'account.master_removed': 'Tirou a condição de Master',
   'account.master_cli': 'Master definido pela operação do Fichaclin',

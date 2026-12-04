@@ -21,10 +21,12 @@ export function WorkspaceOverviewPage() {
   const [opening, setOpening] = useState<string | null>(null);
   const { account, clinics, masters } = overview;
   const trialExpired = account.suspensionReason === 'trial_expired';
-  const status: Record<string, ['ok' | 'info' | 'bad', string]> = {
+  const planRequired = account.suspensionReason === 'plan_required';
+  const status: Record<string, ['ok' | 'info' | 'warn' | 'bad', string]> = {
     trial: ['info', 'Teste grátis'],
     active: ['ok', 'Ativa'],
-    suspended: trialExpired ? ['bad', 'Teste encerrado (somente leitura)'] : ['bad', 'Suspensa por inadimplência (somente leitura)'],
+    suspended: planRequired ? ['warn', 'Aguardando a escolha do plano']
+      : trialExpired ? ['bad', 'Teste encerrado (somente leitura)'] : ['bad', 'Suspensa por inadimplência (somente leitura)'],
   };
   const [tone, text] = status[account.billingStatus];
   const responsible = masters.find((m) => m.responsible);
@@ -92,19 +94,28 @@ export function WorkspaceOverviewPage() {
               <dt>Responsável</dt><dd>{responsible ? `${responsible.name}${account.responsible ? ' (você)' : ''}` : '—'}</dd>
             </dl>
             <p className="subtle" style={{ marginTop: 12 }}>O plano e o teste grátis são da conta e valem para todas as clínicas dela.</p>
-            {account.billingStatus === 'suspended' && (
+            {planRequired && (
+              <p className="muted" style={{ marginTop: 8 }}>
+                {account.responsible ? 'Escolha o plano para começar o teste grátis.' : 'Quem responde pela assinatura escolhe o plano.'}{' '}
+                Até lá, nada é gravado nas clínicas.
+              </p>
+            )}
+            {account.billingStatus === 'suspended' && !planRequired && (
               <p className="muted" style={{ marginTop: 8 }}>
                 A conta está em somente leitura. Nenhum dado foi apagado: a consulta, o suporte e a exportação de cada clínica continuam disponíveis.
               </p>
             )}
-            {clinics[0] && (
-              <div className="row wrap" style={{ marginTop: 12 }}>
-                <Link className={`btn btn-sm${account.billingStatus === 'active' ? '' : ' btn-primary'}`} to={`/workspace/clinicas/${clinics[0].id}/suporte?novo=contratar`}>
-                  {account.billingStatus === 'active' ? 'Falar com o suporte' : 'Contratar pelo suporte'}
-                </Link>
-                <Link className="btn btn-sm btn-ghost" to={`/workspace/clinicas/${clinics[0].id}/exportar`}>Exportar os dados</Link>
-              </div>
-            )}
+            <div className="row wrap" style={{ marginTop: 12 }}>
+              {planRequired
+                ? account.responsible && <Link className="btn btn-sm btn-primary" to="/workspace/plano">Escolher o plano</Link>
+                : clinics[0] && (
+                  <Link className={`btn btn-sm${account.billingStatus === 'active' ? '' : ' btn-primary'}`} to={`/workspace/clinicas/${clinics[0].id}/suporte?novo=contratar`}>
+                    {account.billingStatus === 'active' ? 'Falar com o suporte' : 'Contratar pelo suporte'}
+                  </Link>
+                )}
+              {!planRequired && <Link className="btn btn-sm" to="/workspace/plano">Ver os planos</Link>}
+              {clinics[0] && <Link className="btn btn-sm btn-ghost" to={`/workspace/clinicas/${clinics[0].id}/exportar`}>Exportar os dados</Link>}
+            </div>
           </Card>
           <Card title={`Masters (${masters.length})`} actions={<Link to="/workspace/masters">Gerenciar</Link>}>
             <div className="mini-list">

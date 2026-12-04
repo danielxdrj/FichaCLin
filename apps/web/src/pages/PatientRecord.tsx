@@ -22,7 +22,7 @@ export interface Patient {
 
 export function PatientRecordPage() {
   const { id, tab = 'resumo' } = useParams();
-  const { can, writable } = useSession();
+  const { can, writable, me } = useSession();
   const [patient, setPatient] = useState<Patient | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const readOnly = !writable;
@@ -86,7 +86,18 @@ export function PatientRecordPage() {
       {current === 'resumo' && <Summary patient={patient} reload={load} readOnly={readOnly} />}
       {current === 'anamnese' && <AnamnesisTab patient={patient} readOnly={readOnly} />}
       {current === 'odontograma' && <OdontogramTab patient={patient} readOnly={readOnly} />}
-      {current === 'modelo-3d' && <Model3DTab patient={patient} readOnly={readOnly} />}
+      {current === 'modelo-3d' && (me?.current?.features.includes('model3d')
+        ? <Model3DTab patient={patient} readOnly={readOnly} />
+        : (
+          // Recurso do plano Max: a aba continua no lugar e explica por que está fechada.
+          <Card title="Modelo 3D">
+            <div className="alert info" role="note">
+              <Icon name="info" size={16} />
+              <span>O Modelo 3D da arcada faz parte do plano <strong>Max</strong>.{' '}
+                {me?.current?.master ? <Link to="/workspace/plano">Ver os planos</Link> : 'Para usar, fale com quem administra a conta.'}</span>
+            </div>
+          </Card>
+        ))}
       {current === 'historico' && <HistoryTab patient={patient} readOnly={readOnly} />}
     </>
   );

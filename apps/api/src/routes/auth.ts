@@ -8,7 +8,8 @@ import { getPool } from '../db/pool.js';
 import { withTenant } from '../db/tenant.js';
 import { auth, requireMfa, requireSession, requireTerms } from '../http/context.js';
 import { badRequest, conflict, forbidden, HttpError, unauthorized } from '../http/errors.js';
-import { DEFAULT_ANAMNESIS, TRIAL_DAYS } from '../domain/anamnesis-default.js';
+import { DEFAULT_ANAMNESIS } from '../domain/anamnesis-default.js';
+import { effectiveStatusSql, planPendingSql, PLANS, TRIAL_DAYS } from '../domain/entitlements.js';
 import { requiresMfa } from '../domain/permissions.js';
 import { sha256 } from '../domain/hash.js';
 import { storedAppearance } from '../domain/appearance.js';
@@ -204,8 +205,12 @@ export async function authRoutes(app: FastifyInstance) {
     },
   );
 
-  // Cadastro do cliente (contratação): cria a pessoa, a CONTA dela com 7 dias grátis e o primeiro consultório,
-  // tudo numa transação. Quem contrata é o Master responsável pela assinatura (o banco cria esse vínculo).
+  // Cadastro do cliente (contratação): cria a pessoa, a CONTA dela e o primeiro consultório, tudo numa transação.
+  // Quem contrata é o Master responsável pela assinatura (o banco cria esse vínculo).
+  // - Plano: vem escolhido do site ou da própria tela (`plan`). Com plano, o teste grátis de 7 dias começa agora.
+  //   Sem plano, a conta nasce parada (somente leitura) e o teste começa quando a pessoa escolher, no Workspace.
+  // - "Você também atende?" (`attends`): quem atende informa o CRO e já entra como dentista do consultório; quem
+  //   só administra fica Master, sem função de atendimento. Sem a resposta, vale o que o CRO indicar.
   app.post('/api/auth/signup', { preHandler: rateLimit(RULES.signupIp, (r) => r.ip) }, async (req, reply) => {
     const body = z
       .object({
@@ -214,18 +219,22 @@ export async function authRoutes(app: FastifyInstance) {
         password: passwordInput,
         clinicName: z.string().trim().min(2, 'Informe o nome do consultório').max(120),
         cro: z.string().trim().max(30).optional().nullable(),
+        attends: z.boolean().optional(),
+        plan: z.enum(PLANS, { errorMap: () => ({ message: 'Escolha o plano Simples ou o Max' }) }).optional().nullable(),
         acceptTerms: z.literal(true, { errorMap: () => ({ message: 'Aceite os Termos de Uso e a Política de Privacidade' }) }),
       })
       .parse(req.body);
     const problem = passwordProblems(body.password);
     if (problem) throw badRequest(problem);
+    const attends = body.attends ?? Boolean(body.cro);
+    if (attends && !body.cro) throw badRequest('Para atender como dentista, informe o seu CRO.');
+    const plan = body.plan ?? null;
     await assertLegalPublished();
     const exists = await getPool().query('SELECT 1 FROM users WHERE email = $1', [body.email]);
     if (exists.rowCount) throw conflict('Já existe uma conta com este e-mail. Entre com sua senha.');
 
     const passwordHash = await hashPassword(body.password);
     const clinicId = randomUUID();
-    const attends = Boolean(body.cro);
     const userId = await withTenant({ clinicId }, async (db) => {
       const uid = (
         await db.query<{ id: string }>(
@@ -241,8 +250,8 @@ export async function authRoutes(app: FastifyInstance) {
       const accountId = (
         await db.query<{ id: string }>(
           `INSERT INTO accounts (name, owner_user_id, plan, trial_ends_at)
-           VALUES ($1, $2, 'simples', now() + make_interval(days => $3)) RETURNING id`,
-          [body.clinicName, uid, TRIAL_DAYS],
+           VALUES ($1, $2, $3, CASE WHEN $3::text IS NULL THEN NULL ELSE now() + make_interval(days => $4) END) RETURNING id`,
+          [body.clinicName, uid, plan, TRIAL_DAYS],
         )
       ).rows[0].id;
       await db.query(
@@ -257,8 +266,8 @@ export async function authRoutes(app: FastifyInstance) {
         [clinicId, DEFAULT_ANAMNESIS.title, JSON.stringify(DEFAULT_ANAMNESIS.questions), uid],
       );
       await db.query(
-        "INSERT INTO audit_log (clinic_id, user_id, action, entity, entity_id, ip) VALUES ($1, $2, 'clinic.signup', 'clinic', $1, $3)",
-        [clinicId, uid, req.ip],
+        "INSERT INTO audit_log (clinic_id, user_id, action, entity, entity_id, metadata, ip) VALUES ($1, $2, 'clinic.signup', 'clinic', $1, $3, $4)",
+        [clinicId, uid, JSON.stringify({ plan }), req.ip],
       );
       return uid;
     });
@@ -267,7 +276,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (attends) await updateSession(sessionId, { clinicId });
     await securityEvent(req, userId, 'account.created', { via: 'signup' });
     reply.code(201);
-    return { ok: true, trialDays: TRIAL_DAYS, attends };
+    return { ok: true, trialDays: TRIAL_DAYS, attends, plan };
   });
 
   app.post('/api/auth/logout', { preHandler: [requireSession] }, async (req, reply) => {
@@ -286,16 +295,17 @@ export async function authRoutes(app: FastifyInstance) {
       ? await withTenant({ userId: a.userId, clinicId: a.clinicId }, async (db) => {
           const clinics = (
             await db.query(
-              `SELECT c.id, c.name, c.account_id AS "accountId", a.billing_status AS "billingStatus", m.role, c.address->>'city' AS city
+              `SELECT c.id, c.name, c.account_id AS "accountId", ${effectiveStatusSql('a')} AS "billingStatus", m.role, c.address->>'city' AS city
                  FROM memberships m JOIN clinics c ON c.id = m.clinic_id JOIN accounts a ON a.id = c.account_id
                 WHERE m.user_id = $1 AND m.active ORDER BY c.name`,
               [a.userId],
             )
           ).rows;
           // Contas que a pessoa administra (workspace). `responsible`: é quem responde pela assinatura.
+          // `planPending`: a conta ainda não escolheu o plano (a tela leva o responsável a "Escolha o seu plano").
           const masterOf = (
             await db.query(
-              `SELECT a.id AS "accountId", a.name, (a.owner_user_id = $1) AS responsible
+              `SELECT a.id AS "accountId", a.name, (a.owner_user_id = $1) AS responsible, ${planPendingSql('a')} AS "planPending"
                  FROM account_masters m JOIN accounts a ON a.id = m.account_id
                 WHERE m.user_id = $1 AND m.revoked_at IS NULL ORDER BY a.created_at, a.id`,
               [a.userId],

@@ -1,5 +1,8 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { getPool } from '../db/pool.js';
+import { config } from '../config.js';
+import { isPlan, PLAN_LABEL } from '../domain/entitlements.js';
+import { getMailer } from './mailer.js';
 
 /**
  * Rotinas periódicas da API (sem agendador externo).
@@ -8,6 +11,9 @@ import { getPool } from '../db/pool.js';
  * "suspenso (teste encerrado)", com auditoria, uma única vez por conta. A função é idempotente e segura
  * com várias réplicas (o UPDATE trava as linhas e reavalia a condição). Mesmo que a rotina atrase, a API já
  * trata o teste vencido como somente leitura em cada requisição (http/context.ts) — não há janela de uso indevido.
+ *
+ * Lembretes do teste: na mesma cadência, quem responde pela assinatura recebe um e-mail no 5º e outro no 7º dia
+ * do teste (ver `runTrialReminders`).
  */
 const TRIAL_EVERY_MS = 15 * 60_000;
 
@@ -22,7 +28,74 @@ export async function runTrialExpiration(log?: FastifyBaseLogger): Promise<numbe
   }
 }
 
+interface TrialReminder {
+  kind: 'trial_day5' | 'trial_day7';
+  account_name: string;
+  plan: string | null;
+  trial_ends_at: Date;
+  owner_name: string;
+  owner_email: string;
+}
+
+const whenBr = (d: Date) =>
+  new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'long', timeStyle: 'short' }).format(d);
+
+/** Texto do lembrete. Sem dado de paciente; só o nome da conta, o plano e a data de fim do teste. */
+export function trialReminderMessage(r: TrialReminder): { to: string; subject: string; text: string } {
+  const last = r.kind === 'trial_day7';
+  const plan = isPlan(r.plan) ? ` do plano ${PLAN_LABEL[r.plan]}` : '';
+  return {
+    to: r.owner_email,
+    subject: last ? 'Último dia do seu teste grátis do Fichaclin' : 'Seu teste grátis do Fichaclin está acabando',
+    text: [
+      `Olá, ${r.owner_name}.`,
+      '',
+      last
+        ? `Hoje é o último dia do teste grátis${plan} da conta ${r.account_name}. Ele termina em ${whenBr(r.trial_ends_at)} (horário de Brasília).`
+        : `O teste grátis${plan} da conta ${r.account_name} termina em ${whenBr(r.trial_ends_at)} (horário de Brasília).`,
+      '',
+      'Para continuar usando sem interrupção, assine pelo Workspace:',
+      `${config.publicUrl}/workspace`,
+      '',
+      'Se o teste terminar sem assinatura, a conta fica somente leitura. Nenhum dado é apagado: a consulta e a exportação de todos os prontuários continuam disponíveis.',
+      '',
+      'Equipe Fichaclin',
+    ].join('\n'),
+  };
+}
+
+/**
+ * Lembretes do teste grátis (5º e 7º dia). O banco marca cada aviso antes do envio (`claim_trial_reminders`,
+ * migração 017): com várias réplicas, só uma envia. É um aviso de cortesia — se o envio falhar, a falha vai para
+ * o log e o aviso não é repetido; a contagem do teste também aparece dentro do aplicativo. Sem provedor de e-mail
+ * configurado, nada é marcado nem enviado.
+ */
+export async function runTrialReminders(log?: FastifyBaseLogger): Promise<number> {
+  const mailer = getMailer();
+  if (!mailer) return 0;
+  let sent = 0;
+  try {
+    const { rows } = await getPool().query<TrialReminder>('SELECT * FROM claim_trial_reminders()');
+    for (const r of rows) {
+      try {
+        await mailer.send(trialReminderMessage(r));
+        sent += 1;
+      } catch (err) {
+        log?.error({ err: (err as Error).message, kind: r.kind }, 'falha ao enviar o lembrete do teste grátis');
+      }
+    }
+    if (sent && log) log.info(`lembrete do teste grátis enviado para ${sent} conta(s)`);
+  } catch (err) {
+    log?.error({ err: (err as Error).message }, 'falha na rotina de lembretes do teste grátis');
+  }
+  return sent;
+}
+
 export function startJobs(log: FastifyBaseLogger): void {
-  void runTrialExpiration(log);
-  setInterval(() => void runTrialExpiration(log), TRIAL_EVERY_MS).unref();
+  const tick = () => {
+    void runTrialExpiration(log);
+    void runTrialReminders(log);
+  };
+  tick();
+  setInterval(tick, TRIAL_EVERY_MS).unref();
 }
