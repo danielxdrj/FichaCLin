@@ -9,6 +9,7 @@ import { setMailer, type MailMessage } from '../src/services/mailer.js';
 import { csv } from '../src/routes/export.js';
 import { open, seal } from '../src/services/secret-box.js';
 import { currentTotp } from '../src/services/totp.js';
+import { DEV_PASSWORD } from '../src/db/seed.js';
 import { APP_URL, harness, OWNER_URL, type Session } from './helpers.js';
 
 /**
@@ -82,6 +83,26 @@ describe('Rate limit e bloqueio por tentativas (REQ-25)', () => {
       "SELECT event FROM security_events e JOIN users u ON u.id = e.user_id WHERE u.email = 'paralelo@dev.fichaclin.test'",
     )).rows.map((r) => r.event);
     expect(events).toContain('login.locked');
+  });
+});
+
+describe('Lembrar meu acesso (tela de entrada)', () => {
+  const cookieOf = (r: { headers: Record<string, unknown> }) =>
+    ([] as string[]).concat((r.headers['set-cookie'] as string | string[]) ?? []).find((c) => c.startsWith('fc_session=')) ?? '';
+
+  it('marcado (ou omitido): cookie com validade; desmarcado: cookie some ao fechar o navegador', async () => {
+    const login = (remember?: boolean) => h.anon('POST', '/api/auth/login', {
+      email: 'camila.souza@dev.fichaclin.test', password: DEV_PASSWORD, ...(remember === undefined ? {} : { remember }),
+    });
+    const kept = await login(true);
+    expect(kept.status).toBe(200);
+    expect(cookieOf(kept)).toMatch(/Expires=/i);
+    const legacy = await login();
+    expect(cookieOf(legacy)).toMatch(/Expires=/i);
+    const browserOnly = await login(false);
+    expect(browserOnly.status).toBe(200);
+    expect(cookieOf(browserOnly)).not.toMatch(/Expires=|Max-Age=/i);
+    expect(cookieOf(browserOnly)).toMatch(/HttpOnly/i);
   });
 });
 

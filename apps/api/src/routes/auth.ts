@@ -68,14 +68,19 @@ async function lockedUntil(userId: string): Promise<Date | null> {
     ?.locked_until ?? null;
 }
 
-export async function startSession(reply: FastifyReply, userId: string, req: FastifyRequest, mfaRequired = false) {
+/**
+ * Abre a sessão e grava o cookie. `remember` ("Lembrar meu acesso" na tela de entrada):
+ * - true (padrão): cookie com validade, a sessão continua depois de fechar o navegador, até o prazo da sessão.
+ * - false: cookie de sessão do navegador, que some ao fechar o navegador. O prazo no servidor é o mesmo.
+ */
+export async function startSession(reply: FastifyReply, userId: string, req: FastifyRequest, mfaRequired = false, remember = true) {
   const { token, expires, sessionId } = await createSession(userId, req.ip, req.headers['user-agent'], mfaRequired);
   reply.setCookie(config.session.cookieName, token, {
     httpOnly: true,
     sameSite: 'lax',
     secure: config.cookieSecure, // REQ-27: HTTPS em produção
     path: '/',
-    expires,
+    ...(remember ? { expires } : {}),
   });
   return sessionId;
 }
@@ -154,7 +159,7 @@ export async function authRoutes(app: FastifyInstance) {
     '/api/auth/login',
     { preHandler: [rateLimit(RULES.loginIp, (r) => r.ip), rateLimit(RULES.loginAccount, byBodyEmail)] },
     async (req, reply) => {
-      const body = z.object({ email: emailSchema, password: passwordInput.min(1) }).parse(req.body);
+      const body = z.object({ email: emailSchema, password: passwordInput.min(1), remember: z.boolean().default(true) }).parse(req.body);
       const { rows } = await getPool().query<UserRow>('SELECT * FROM users WHERE email = $1', [body.email]);
       const user = rows[0];
       if (!user) {
@@ -187,7 +192,7 @@ export async function authRoutes(app: FastifyInstance) {
         )).rowCount),
       );
       const mfaRequired = requiresMfa({ userEnabled: user.totp_enabled, clinicRequires });
-      const sessionId = await startSession(reply, user.id, req, mfaRequired);
+      const sessionId = await startSession(reply, user.id, req, mfaRequired, body.remember);
       if (trusted) await updateSession(sessionId, { mfaVerified: true });
       await securityEvent(req, user.id, 'login.success', { mfaRequired });
       return { ok: true };

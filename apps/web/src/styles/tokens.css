@@ -142,7 +142,7 @@
   --pal-l-soft: #e6f1ef; --pal-l-ink: #0b3e42; --pal-l-accent: #5fd3b3; --pal-l-accent-soft: #d9f3ea;
   --pal-d-primary: #5fd3b3; --pal-d-primary-hover: #7addc2; --pal-d-primary-active: #4cc3a3; --pal-d-on-primary: #062a26;
   --pal-d-soft: #1c3431; --pal-d-ink: #86e0c8; --pal-d-accent: #5fd3b3; --pal-d-accent-soft: #1d3a35;
-  --pal-brand-surface: #0a3236; --pal-brand-ink: #f1f8f6; --pal-brand-muted: #bcd8d4; --pal-brand-glow: rgba(95, 211, 179, 0.16);
+  --pal-brand-surface: #0a3236; --pal-brand-ink: #f1f8f6; --pal-brand-muted: #bcd8d4; --pal-brand-glow: rgba(95, 211, 179, 0.16); --pal-brand-accent: #5fd3b3;
 }
 /* Clássico: grafite e cinzas. Como a cor do link é quase a do texto, o link é sempre sublinhado. */
 [data-palette='classico'] {
@@ -151,6 +151,7 @@
   --pal-d-primary: #d6dbde; --pal-d-primary-hover: #e6e9eb; --pal-d-primary-active: #c3c9cd; --pal-d-on-primary: #15181a;
   --pal-d-soft: #2b3034; --pal-d-ink: #e1e5e8; --pal-d-accent: #a2acb2; --pal-d-accent-soft: #2c3237;
   --pal-brand-surface: #1d2225; --pal-brand-ink: #f0f2f3; --pal-brand-muted: #b9c1c6; --pal-brand-glow: rgba(255, 255, 255, 0.07);
+  --pal-brand-accent: #a2acb2; /* destaque sobre o grafite: o cinza-claro do primário quase some ao lado do branco */
   --pal-link-decoration: underline;
 }
 [data-palette='azul'] {
@@ -158,7 +159,7 @@
   --pal-l-soft: #e8eef8; --pal-l-ink: #173e73; --pal-l-accent: #4a8fdb; --pal-l-accent-soft: #deebfa;
   --pal-d-primary: #8cb4ec; --pal-d-primary-hover: #a6c5f1; --pal-d-primary-active: #77a5e7; --pal-d-on-primary: #0a1a30;
   --pal-d-soft: #1e2a3b; --pal-d-ink: #aecaf2; --pal-d-accent: #5d9be3; --pal-d-accent-soft: #1d2c40;
-  --pal-brand-surface: #0f2441; --pal-brand-ink: #edf3fb; --pal-brand-muted: #b6c8e1; --pal-brand-glow: rgba(74, 143, 219, 0.24);
+  --pal-brand-surface: #0f2441; --pal-brand-ink: #edf3fb; --pal-brand-muted: #b6c8e1; --pal-brand-glow: rgba(74, 143, 219, 0.24); --pal-brand-accent: #8cb4ec;
 }
 /* Rosa queimado e rosé: puxado para o malva, longe do vermelho de erro. */
 [data-palette='rosa'] {
@@ -166,14 +167,14 @@
   --pal-l-soft: #f7eaee; --pal-l-ink: #7c394c; --pal-l-accent: #d88aa1; --pal-l-accent-soft: #fae6ec;
   --pal-d-primary: #eaa6bf; --pal-d-primary-hover: #f0bacd; --pal-d-primary-active: #df91ae; --pal-d-on-primary: #3a1423;
   --pal-d-soft: #34252b; --pal-d-ink: #f2c1d2; --pal-d-accent: #d88aa1; --pal-d-accent-soft: #3a2830;
-  --pal-brand-surface: #3a1c27; --pal-brand-ink: #fbeff3; --pal-brand-muted: #e3bfca; --pal-brand-glow: rgba(216, 138, 161, 0.24);
+  --pal-brand-surface: #3a1c27; --pal-brand-ink: #fbeff3; --pal-brand-muted: #e3bfca; --pal-brand-glow: rgba(216, 138, 161, 0.24); --pal-brand-accent: #eaa6bf;
 }
 [data-palette='violeta'] {
   --pal-l-primary: #5b3f9c; --pal-l-primary-hover: #4b3384; --pal-l-primary-active: #3d2a6d; --pal-l-on-primary: #ffffff;
   --pal-l-soft: #f0ebfa; --pal-l-ink: #4a3285; --pal-l-accent: #a28de0; --pal-l-accent-soft: #ece6fb;
   --pal-d-primary: #b9a7f1; --pal-d-primary-hover: #cabcf5; --pal-d-primary-active: #a793eb; --pal-d-on-primary: #1c1335;
   --pal-d-soft: #2a2639; --pal-d-ink: #cec2f6; --pal-d-accent: #9b84e3; --pal-d-accent-soft: #2d2741;
-  --pal-brand-surface: #221a3e; --pal-brand-ink: #f2eefc; --pal-brand-muted: #cbc1e8; --pal-brand-glow: rgba(162, 141, 224, 0.26);
+  --pal-brand-surface: #221a3e; --pal-brand-ink: #f2eefc; --pal-brand-muted: #cbc1e8; --pal-brand-glow: rgba(162, 141, 224, 0.26); --pal-brand-accent: #b9a7f1;
 }
 
 /* =====================================================================
@@ -204,6 +205,8 @@
   --brand-surface-ink: var(--pal-brand-ink);
   --brand-surface-muted: var(--pal-brand-muted);
   --brand-glow: var(--pal-brand-glow);
+  /* Destaque legível SOBRE a superfície escura da marca (vale nos dois modos): a variação clara da paleta. */
+  --brand-surface-accent: var(--pal-brand-accent);
 
   /* Apelidos usados pelas telas */
   --brand-primary: var(--color-primary);
