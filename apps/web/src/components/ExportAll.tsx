@@ -7,9 +7,12 @@ export type ExportScope = 'all' | 'active' | 'inactive';
 const SCOPE_LABEL: Record<ExportScope, string> = { all: 'todos os pacientes', active: 'os pacientes ativos', inactive: 'os pacientes inativos' };
 
 /** Baixa o ZIP gerado pela API (o navegador recebe o arquivo; nada fica guardado no front). */
-async function downloadZip(scope: ExportScope) {
+async function downloadZip(scope: ExportScope, clinic?: string) {
   // O cabeçalho x-fichaclin é exigido em toda chamada à API (proteção CSRF).
-  const res = await fetch(`/api/patients/export-all?status=${scope}`, { credentials: 'same-origin', headers: { 'x-fichaclin': '1' } });
+  const res = await fetch(`/api/patients/export-all?status=${scope}`, {
+    credentials: 'same-origin',
+    headers: { 'x-fichaclin': '1', ...(clinic ? { 'x-fichaclin-clinic': clinic } : {}) },
+  });
   if (!res.ok) {
     const data = await res.json().catch(() => null);
     throw new ApiError(res.status, data?.code ?? 'ERROR', data?.message ?? 'Não foi possível gerar a exportação');
@@ -28,8 +31,11 @@ async function downloadZip(scope: ExportScope) {
 /**
  * Exportação em lote (REQ-06 / REQ-35): ZIP com índice (CSV), prontuário em JSON e versão imprimível (HTML)
  * de cada paciente. Pede confirmação porque o arquivo contém dados sensíveis de saúde.
+ * `clinic`: no Workspace, a clínica da conta que o Master está administrando (sem entrar nela).
  */
-export function ExportAllButton({ scope, label, primary, onDone }: { scope: ExportScope; label?: string; primary?: boolean; onDone?: (count: number) => void }) {
+export function ExportAllButton({ scope, label, primary, clinic, onDone }: {
+  scope: ExportScope; label?: string; primary?: boolean; clinic?: string; onDone?: (count: number) => void;
+}) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -39,7 +45,7 @@ export function ExportAllButton({ scope, label, primary, onDone }: { scope: Expo
     setBusy(true);
     setError(null);
     try {
-      onDone?.(await downloadZip(scope));
+      onDone?.(await downloadZip(scope, clinic));
     } catch (err) {
       setError(err);
     } finally {

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { api, post } from '../lib/api';
 import { formatDateTime } from '../lib/format';
+import { useClinicApi } from '../lib/managed';
+import { useSession } from '../lib/session';
 import { Icon } from '../components/Icon';
 import {
   ConfirmDialog, EmptyState, ErrorAlert, Field, Input, Loading, Modal, PageHead, Section, Select, Status, Textarea, useToast,
@@ -42,13 +43,18 @@ function categoryText(t: Pick<Ticket, 'category' | 'categoryOther'>) {
 }
 
 /**
- * Suporte: canal oficial do Fichaclin.
- * - Chamados: abrir, acompanhar, comentar e encerrar.
- * - Acesso do suporte ao ambiente (REQ-30): só um Master da conta autoriza, sempre com prazo; tudo vai para a auditoria.
+ * Suporte: canal oficial do Fichaclin. A mesma tela serve às duas áreas:
+ * - No Sistema, qualquer pessoa da equipe abre, acompanha, comenta e encerra solicitações.
+ * - No Workspace (dentro da clínica), o Master faz o mesmo sem precisar atender, e é só ali que se autoriza o
+ *   acesso do suporte ao ambiente (REQ-30): sempre com prazo, e tudo vai para a auditoria.
  * - Canal do encarregado de dados (REQ-10).
  */
 export function SupportPage() {
-  const { ticketId } = useParams();
+  const route = useParams();
+  const ticketId = route.ticketId ?? route.itemId;
+  const { api, post, base, managed } = useClinicApi();
+  const { me } = useSession();
+  const home = `${base}/suporte`;
   const navigate = useNavigate();
   const [data, setData] = useState<SupportData | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -65,10 +71,10 @@ export function SupportPage() {
     } catch (err) {
       setError(err);
     }
-  }, []);
+  }, [api]);
   useEffect(() => { load(); }, [load]);
 
-  // Vindo de Configurações · Plano: abre o pedido de contratação já preenchido.
+  // Vindo da assinatura da conta (Workspace): abre o pedido de contratação já preenchido.
   useEffect(() => {
     if (params.get('novo') === 'contratar') {
       setPreset({ subject: 'Quero contratar o Fichaclin', description: 'Gostaria de contratar o Fichaclin para o consultório. Por favor, entrem em contato com as condições.' });
@@ -77,17 +83,23 @@ export function SupportPage() {
     }
   }, [params, setParams]);
 
-  const open = (t: Ticket) => navigate(`/suporte/${t.id}`);
+  const open = (t: Ticket) => navigate(`${home}/${t.id}`);
+  // Autorizar o acesso do suporte é gestão da clínica: fica no Workspace.
+  const canGrant = Boolean(data?.canManage) && managed;
+  const newButton = <button className="btn btn-primary" onClick={() => setCreating('')}>Nova solicitação</button>;
 
   return (
     <>
-      <PageHead
-        title="Suporte"
-        subtitle="Canal oficial de atendimento do Fichaclin. Acompanhe aqui suas solicitações."
-        actions={<button className="btn btn-primary" onClick={() => setCreating('')}>Nova solicitação</button>}
-      />
+      {managed ? (
+        <div className="row wrap" style={{ justifyContent: 'space-between', marginBottom: 16 }}>
+          <p className="muted">Canal oficial de atendimento do Fichaclin. Acompanhe aqui as solicitações desta clínica.</p>
+          {newButton}
+        </div>
+      ) : (
+        <PageHead title="Suporte" subtitle="Canal oficial de atendimento do Fichaclin. Acompanhe aqui suas solicitações." actions={newButton} />
+      )}
       <ErrorAlert error={error} />
-      <p className="muted" style={{ marginTop: -8, marginBottom: 20 }}>
+      <p className="muted" style={managed ? { marginBottom: 20 } : { marginTop: -8, marginBottom: 20 }}>
         Sentiu falta de alguma área ou tem uma ideia para o Fichaclin? Use <strong style={{ fontWeight: 500 }}>Nova solicitação</strong> e
         escolha o motivo <strong style={{ fontWeight: 500 }}>{CATEGORY_LABEL.sugestao}</strong>: toda sugestão é lida pela equipe e
         respondida no histórico da solicitação.
@@ -129,13 +141,13 @@ export function SupportPage() {
             </Section>
             {ticketId && (
               <div className="detail">
-                <TicketDetail id={ticketId} canManage={data.canManage} onChanged={load} onClose={() => navigate('/suporte')}
+                <TicketDetail id={ticketId} canManage={canGrant} onChanged={load} onClose={() => navigate(home)}
                   onGrant={(id) => setGranting({ ticketId: id })} toast={toast.show} />
               </div>
             )}
           </div>
 
-          {data.canManage && (
+          {canGrant && (
             <div className="section" style={{ marginTop: 28 }}>
               <div className="section-head">
                 <div>
@@ -156,7 +168,7 @@ export function SupportPage() {
                           <tr key={g.id}>
                             <td>
                               {g.reason}
-                              {g.ticketNumber && <div className="subtle"><Link to={`/suporte/${g.ticketId}`}>Solicitação #{g.ticketNumber}</Link></div>}
+                              {g.ticketNumber && <div className="subtle"><Link to={`${home}/${g.ticketId}`}>Solicitação #{g.ticketNumber}</Link></div>}
                             </td>
                             <td>{g.grantedBy}</td>
                             <td>{formatDateTime(g.startsAt)}</td>
@@ -175,9 +187,15 @@ export function SupportPage() {
                 )}
               </div>
               <p className="subtle">
-                Concessões, revogações e expirações ficam registradas na <Link to="/auditoria">Auditoria</Link>.
+                Concessões, revogações e expirações ficam registradas na <Link to={`${base}/auditoria`}>Auditoria</Link>.
               </p>
             </div>
+          )}
+          {data.canManage && !managed && me?.current && (
+            <p className="subtle" style={{ marginTop: 28 }}>
+              A equipe do Fichaclin só entra no ambiente do consultório com a autorização de um Master, por prazo limitado.
+              Para autorizar ou revogar, abra <Link to={`/workspace/clinicas/${me.current.clinicId}/suporte`}>Workspace › Clínicas › Suporte</Link>.
+            </p>
           )}
 
           <p className="subtle" style={{ marginTop: 28 }}>
@@ -192,7 +210,7 @@ export function SupportPage() {
           setCreating(null);
           await load();
           toast.show(`Solicitação #${r.number} criada.`);
-          navigate(`/suporte/${r.id}`);
+          navigate(`${home}/${r.id}`);
         }} />
       )}
       {granting && data && (
@@ -222,6 +240,7 @@ export function SupportPage() {
 function TicketDetail({ id, canManage, onChanged, onClose, onGrant, toast }: {
   id: string; canManage: boolean; onChanged: () => void; onClose: () => void; onGrant: (id: string) => void; toast: (m: string) => void;
 }) {
+  const { api, post } = useClinicApi();
   const [detail, setDetail] = useState<{ ticket: Ticket & { description: string }; events: any[] } | null>(null);
   const [comment, setComment] = useState('');
   const [closing, setClosing] = useState(false);
@@ -234,7 +253,7 @@ function TicketDetail({ id, canManage, onChanged, onClose, onGrant, toast }: {
     } catch (err) {
       setError(err);
     }
-  }, [id]);
+  }, [id, api]);
   useEffect(() => { setDetail(null); load(); }, [load]);
 
   async function send(e: FormEvent) {
@@ -323,6 +342,7 @@ function TicketDetail({ id, canManage, onChanged, onClose, onGrant, toast }: {
 }
 
 function NewTicketModal({ initialCategory, preset, onClose, onDone }: { initialCategory: string; preset?: { subject: string; description: string } | null; onClose: () => void; onDone: (r: { id: string; number: number }) => void }) {
+  const { post } = useClinicApi();
   const [form, setForm] = useState({ category: initialCategory, categoryOther: '', priority: initialCategory === 'sugestao' ? 'baixa' : 'normal', subject: preset?.subject ?? '', description: preset?.description ?? '' });
   const suggestion = form.category === 'sugestao';
   const [error, setError] = useState<unknown>(null);
@@ -392,6 +412,7 @@ function NewTicketModal({ initialCategory, preset, onClose, onDone }: { initialC
 function GrantModal({ tickets, initialTicketId, onClose, onDone }: {
   tickets: Ticket[]; initialTicketId?: string; onClose: () => void; onDone: () => void;
 }) {
+  const { post } = useClinicApi();
   const [form, setForm] = useState({ ticketId: initialTicketId ?? '', reason: '', hours: '4' });
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);

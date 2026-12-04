@@ -1,10 +1,9 @@
 import { Fragment, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { api } from '../lib/api';
-import { ACTION_LABEL, formatDateTime } from '../lib/format';
-import { describeAuditEvent } from '../lib/audit-detail';
-import { Icon } from '../components/Icon';
-import { Skeleton, EmptyState, ErrorAlert, PageHead, Select, Status } from '../components/ui';
+import { ACTION_LABEL, formatDateTime } from '../../lib/format';
+import { describeAuditEvent } from '../../lib/audit-detail';
+import { useClinicApi } from '../../lib/managed';
+import { Icon } from '../../components/Icon';
+import { Skeleton, EmptyState, ErrorAlert, Select, Status } from '../../components/ui';
 
 /** Tipos de ação para o filtro: valor = prefixos de ação enviados à API (separados por vírgula). */
 const ACTION_GROUPS: [string, string][] = [
@@ -21,8 +20,12 @@ const ACTION_GROUPS: [string, string][] = [
   ['attachment.', 'Radiografias'],
 ];
 
-/** Tela nova "Auditoria" (REQ-33): quem acessou cada prontuário. */
-export function AuditPage() {
+/**
+ * Workspace · Clínica · Auditoria (REQ-33): quem acessou cada prontuário e o que mudou na clínica. Quem audita é o
+ * Master da conta, que pode não atender: por isso o paciente aparece só pelo nome, sem abrir a ficha.
+ */
+export function ClinicAuditTab() {
+  const { api } = useClinicApi();
   const [events, setEvents] = useState<any[] | null>(null);
   const [patients, setPatients] = useState<{ id: string; fullName: string }[]>([]);
   const [users, setUsers] = useState<{ id: string; name: string }[]>([]);
@@ -34,10 +37,10 @@ export function AuditPage() {
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
-    api('/patients?status=all').then((r) => setPatients(r.patients)).catch(setError);
+    api('/audit/patients').then((r) => setPatients(r.patients)).catch(setError);
     api('/audit/users').then((r) => setUsers(r.users)).catch(setError);
     api('/audit/verify').then(setChain).catch(setError);
-  }, []);
+  }, [api]);
 
   useEffect(() => {
     const qs = new URLSearchParams({ limit: '200' });
@@ -49,19 +52,20 @@ export function AuditPage() {
     setEvents(null);
     api(`/audit?${qs}`).then((r) => { if (current) setEvents(r.events); }).catch((err) => { if (current) setError(err); });
     return () => { current = false; };
-  }, [patientId, userId, action]);
+  }, [api, patientId, userId, action]);
 
   const filtered = Boolean(patientId || userId || action);
 
   return (
     <>
-      <PageHead
-        title="Auditoria"
-        subtitle="Quem abriu, criou, alterou ou exportou cada prontuário. Os registros não podem ser alterados nem apagados."
-        actions={chain && (chain.intact
+      <div className="row wrap" style={{ justifyContent: 'space-between', marginBottom: 16 }}>
+        <p className="muted" style={{ maxWidth: '75ch' }}>
+          Quem abriu, criou, alterou ou exportou cada prontuário, e o que mudou na clínica. Os registros não podem ser alterados nem apagados.
+        </p>
+        {chain && (chain.intact
           ? <Status tone="ok">Cadeia de integridade verificada</Status>
           : <Status tone="bad">Cadeia de integridade com divergência</Status>)}
-      />
+      </div>
       <ErrorAlert error={error} />
       <div className="toolbar">
         <div style={{ width: 240 }}>
@@ -109,9 +113,7 @@ export function AuditPage() {
                           : (e.userName ?? 'Sistema')}
                       </td>
                       <td>{ACTION_LABEL[e.action] ?? e.action}</td>
-                      <td>{e.patientId
-                        ? <Link to={`/pacientes/${e.patientId}`} onClick={(ev) => ev.stopPropagation()}>{e.patientName}</Link>
-                        : <span className="muted">—</span>}</td>
+                      <td>{e.patientId ? e.patientName : <span className="muted">—</span>}</td>
                     </tr>
                     {detail && (
                       <tr className="audit-detail-row">

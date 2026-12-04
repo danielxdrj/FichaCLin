@@ -20,9 +20,9 @@ function ClinicMark({ name, logoVersion, colorKey }: { name: string; logoVersion
 }
 
 /**
- * Sistema (atendimento) de um consultório: pacientes, agenda, prontuário, suporte e as configurações do dia a dia.
- * A gestão da conta (pessoas, acessos, Masters) fica no Workspace. A visibilidade dos itens segue as permissões,
- * mas a proteção real está na API.
+ * Sistema (atendimento) de um consultório: pacientes, agenda, prontuário, suporte e as configurações de cada pessoa.
+ * A gestão (pessoas e acessos, dados da clínica, automações, auditoria, assinatura) fica no Workspace, só para
+ * Masters. A visibilidade dos itens segue as permissões, mas a proteção real está na API.
  */
 export function Layout() {
   const { me, can, refresh } = useSession();
@@ -45,7 +45,6 @@ export function Layout() {
     { to: '/', icon: 'home', label: 'Início', end: true },
     ...(can('patients:read') ? [{ to: '/pacientes', icon: 'users', label: 'Pacientes' }, { to: '/agenda', icon: 'calendar', label: 'Agenda' }] : []),
     { to: '/suporte', icon: 'lifebuoy', label: 'Suporte' },
-    ...(can('audit:read') ? [{ to: '/auditoria', icon: 'eye', label: 'Auditoria' }] : []),
   ];
 
   async function switchClinic() {
@@ -81,10 +80,11 @@ export function Layout() {
       : cur.trialDaysLeft === 0
         ? 'Teste termina hoje'
         : `Teste grátis · ${cur.trialDaysLeft} ${cur.trialDaysLeft === 1 ? 'dia' : 'dias'}`;
+  // A assinatura é da conta: quem cuida dela é o Master, no Workspace. Para os demais o aviso é só informativo.
+  const trialClass = `trial-pill${trialEnded ? ' ended' : trialEnding ? ' ending' : ''}`;
+  const trialContent = <><Icon name="clock" size={14} /> <span className="trial-text">{trialText}</span></>;
   const trialPill = (cur.billingStatus === 'trial' || trialEnded) && (
-    <NavLink to="/configuracoes/plano" className={`trial-pill${trialEnded ? ' ended' : trialEnding ? ' ending' : ''}`}>
-      <Icon name="clock" size={14} /> <span className="trial-text">{trialText}</span>
-    </NavLink>
+    cur.master ? <NavLink to="/workspace" className={trialClass}>{trialContent}</NavLink> : <span className={trialClass}>{trialContent}</span>
   );
 
   return (
@@ -111,9 +111,9 @@ export function Layout() {
         {trialEnded && (
           <div className="notice-bar danger" role="alert">
             <Icon name="lock" size={16} />
-            <span><strong>O período de teste terminou.</strong> Os dados continuam disponíveis para consulta e exportação.</span>
-            <span className="spacer" />
-            <NavLink to="/configuracoes/plano">Contratar</NavLink>
+            <span><strong>O período de teste terminou.</strong> Os dados continuam disponíveis para consulta e exportação.
+              {!cur.master && ' Para continuar usando, fale com quem administra a conta.'}</span>
+            {cur.master && <><span className="spacer" /><NavLink to="/workspace">Contratar</NavLink></>}
           </div>
         )}
         {suspended && !trialEnded && (
@@ -127,8 +127,7 @@ export function Layout() {
             <Icon name="clock" size={16} />
             <span><strong>{cur.trialDaysLeft === 0 ? 'O teste grátis termina hoje.' : `Faltam ${cur.trialDaysLeft} ${cur.trialDaysLeft === 1 ? 'dia' : 'dias'} de teste grátis.`}</strong>{' '}
               Depois disso, os dados ficam disponíveis só para consulta e exportação.</span>
-            <span className="spacer" />
-            <NavLink to="/configuracoes/plano">Ver como contratar</NavLink>
+            {cur.master && <><span className="spacer" /><NavLink to="/workspace">Ver como contratar</NavLink></>}
           </div>
         )}
         {!me.mfa.enabled && !suspended && (

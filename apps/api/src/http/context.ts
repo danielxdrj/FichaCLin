@@ -151,7 +151,7 @@ export async function loadAuth(req: FastifyRequest): Promise<void> {
 // ---------------------------------------------------------------------------
 // Guardas (preHandlers)
 // ---------------------------------------------------------------------------
-type Guard = (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
+export type Guard = (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
 
 export const requireSession: Guard = async (req) => {
   if (!req.auth) throw unauthorized();
