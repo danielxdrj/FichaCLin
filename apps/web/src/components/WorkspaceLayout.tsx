@@ -18,6 +18,8 @@ export interface WorkspaceOverview {
   account: {
     id: string; name: string; plan: string | null; billingStatus: 'trial' | 'active' | 'suspended';
     suspensionReason: 'trial_expired' | 'nonpayment' | 'manual' | null; trialEndsAt: string | null; trialDaysLeft: number | null;
+    /** Recursos extras do plano da conta (valem para todas as clínicas dela). */
+    features: string[];
     /** Quem está vendo é o responsável pela assinatura. */
     responsible: boolean;
     /** Conta em teste vigente ou ativa: suspensa não cria nem amplia acessos. */
@@ -32,8 +34,8 @@ export interface WorkspaceCtx { accountId: string; overview: WorkspaceOverview; 
 export const useWorkspace = () => useOutletContext<WorkspaceCtx>();
 
 /**
- * Workspace: a gestão da CONTA (quem contratou), fora de qualquer consultório. Só Masters chegam aqui; a API
- * confere de novo em cada chamada. Quem administra mais de uma conta troca entre elas pelo menu.
+ * Workspace: a gestão da CONTA (quem contratou) e de cada clínica dela, sem entrar no consultório. Só Masters
+ * chegam aqui; a API confere de novo em cada chamada. Quem administra mais de uma conta troca entre elas pelo menu.
  */
 export function WorkspaceLayout() {
   const { me } = useSession();
@@ -102,6 +104,7 @@ export function WorkspaceLayout() {
       }}
       nav={[
         { to: '/workspace', icon: 'home', label: 'Visão geral', end: true },
+        { to: '/workspace/clinicas', icon: 'clipboard', label: 'Clínicas' },
         { to: '/workspace/pessoas', icon: 'users', label: 'Usuários e acessos' },
         { to: '/workspace/masters', icon: 'key', label: 'Masters' },
       ]}

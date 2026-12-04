@@ -30,7 +30,7 @@ const STATUS_TONE: Record<string, [Tone, string, string?]> = {
 };
 
 const STEPS: Record<string, { label: string; to: string }> = {
-  clinic: { label: 'Complete os dados do consultório', to: '/configuracoes/consultorio' },
+  clinic: { label: 'Complete os dados do consultório', to: '/workspace/clinicas' },
   professionals: { label: 'Informe o CRO de quem atende', to: '/configuracoes/conta' },
   team: { label: 'Convide a equipe', to: '/workspace/pessoas' },
   patient: { label: 'Cadastre o primeiro paciente', to: '/pacientes/novo' },
@@ -47,8 +47,10 @@ function greeting(name: string) {
   return `${hello}, ${short}`;
 }
 
-function OnboardingPanel({ data, onDismiss }: { data: Onboarding; onDismiss: () => void }) {
+/** Os primeiros passos aparecem para quem é Master; os de gestão levam à clínica, no Workspace. */
+function OnboardingPanel({ data, clinicId, onDismiss }: { data: Onboarding; clinicId: string; onDismiss: () => void }) {
   const pct = Math.round((data.done / data.total) * 100);
+  const target = (key: string) => (key === 'clinic' ? `/workspace/clinicas/${clinicId}` : STEPS[key]?.to ?? '/');
   return (
     <section className="onboarding" aria-labelledby="onb-title">
       <div className="onboarding-head">
@@ -67,7 +69,7 @@ function OnboardingPanel({ data, onDismiss }: { data: Onboarding; onDismiss: () 
             {s.done ? (
               <span className="step-done"><Icon name="checkCircle" size={18} /> {STEPS[s.key]?.label}</span>
             ) : (
-              <Link to={STEPS[s.key]?.to ?? '/'}>{STEPS[s.key]?.label}</Link>
+              <Link to={target(s.key)}>{STEPS[s.key]?.label}</Link>
             )}
           </li>
         ))}
@@ -153,7 +155,7 @@ export function DashboardPage() {
         )}
       </div>
 
-      {onb && !onb.dismissedAt && onb.done < onb.total && <OnboardingPanel data={onb} onDismiss={dismissOnboarding} />}
+      {onb && !onb.dismissedAt && onb.done < onb.total && <OnboardingPanel data={onb} clinicId={me.current.clinicId} onDismiss={dismissOnboarding} />}
       <ErrorAlert error={error} />
 
       <div className="dash-grid">
@@ -286,7 +288,7 @@ export function DashboardPage() {
                   </div>
                 ))}
               </div>
-              <div className="panel-foot"><Link to="/auditoria">Ver auditoria completa</Link></div>
+              <div className="panel-foot"><Link to={`/workspace/clinicas/${me.current.clinicId}/auditoria`}>Ver auditoria completa</Link></div>
             </section>
           )}
         </aside>

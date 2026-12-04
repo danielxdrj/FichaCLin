@@ -101,7 +101,7 @@ export async function clinicRoutes(app: FastifyInstance) {
   app.put('/api/clinic/security', { preHandler: guards(requirePermission('clinic:manage')) }, async (req) => {
     const { requireMfa } = z.object({ requireMfa: z.boolean() }).parse(req.body);
     const a = auth(req);
-    // Evita o dono se trancar fora: só exige da equipe quem já usa 2FA. Vale a partir do próximo login.
+    // Evita o Master se trancar fora: só exige da equipe quem já usa 2FA. Vale a partir do próximo login.
     if (requireMfa) {
       const me = await getPool().query<{ totp_enabled: boolean }>('SELECT totp_enabled FROM users WHERE id = $1', [a.userId]);
       if (!me.rows[0]?.totp_enabled) {
@@ -115,7 +115,7 @@ export async function clinicRoutes(app: FastifyInstance) {
     });
   });
 
-  // REQ-02: aceite do DPA pelo dono do consultório (controlador). Documento legal: não depende da situação de pagamento.
+  // REQ-02: aceite do DPA por um Master da conta, em nome do consultório (controlador). Documento legal: não depende da situação de pagamento.
   app.post('/api/clinic/dpa/accept', { preHandler: guards(requirePermission('clinic:manage')) }, async (req) => {
     const a = auth(req);
     const { documentId } = z.object({ documentId: z.string().uuid() }).parse(req.body);

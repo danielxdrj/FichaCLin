@@ -129,7 +129,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; text-decoration: none;
   transition: border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
-.trial-pill:hover { text-decoration: none; border-color: var(--neutral-border-strong); color: var(--text-default); }
+a.trial-pill:hover { text-decoration: none; border-color: var(--neutral-border-strong); color: var(--text-default); }
 .trial-pill.ending { background: var(--warning-soft); color: var(--warning); border-color: transparent; }
 .trial-pill.ended { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
 

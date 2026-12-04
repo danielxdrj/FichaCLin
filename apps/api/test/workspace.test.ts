@@ -152,6 +152,57 @@ describe('Entrada: Master vai para o workspace; atendimento exige função', () 
   });
 });
 
+describe('Gestão da clínica pelo Workspace, sem função de atendimento', () => {
+  it('o Master cuida dos dados, do suporte, da auditoria e da exportação; o prontuário de cada paciente continua fechado', async () => {
+    const { session, accountId, clinicId } = await contractWithoutCro('gestao.clinica@dev.fichaclin.test', 'Rede Gestão');
+    // Recursos do plano da conta aparecem na visão geral (valem para todas as clínicas).
+    expect((await session.call('GET', `/api/workspace/accounts/${accountId}`)).body.account.features).toEqual(['branding']);
+
+    // Dados da clínica e política de segurança.
+    const clinic = (await session.manage(clinicId, 'GET', '/api/clinic')).body;
+    expect(clinic).toMatchObject({ name: 'Rede Gestão', requireMfa: false, hasLogo: false });
+    expect((await session.manage(clinicId, 'PUT', '/api/clinic', { ...clinic, name: 'Rede Gestão Centro' })).status).toBe(200);
+    expect((await session.manage(clinicId, 'GET', '/api/clinic')).body.name).toBe('Rede Gestão Centro');
+    const policy = await session.manage(clinicId, 'PUT', '/api/clinic/security', { requireMfa: true });
+    expect(policy.status).toBe(409); // só exige da equipe quem já usa 2FA
+    expect((await session.manage(clinicId, 'GET', '/api/automations')).body.available).toBe(false); // plano Simples
+
+    // Suporte: abre solicitação e autoriza o acesso do suporte, com prazo.
+    const ticket = await session.manage(clinicId, 'POST', '/api/support/tickets', {
+      category: 'orientacao', subject: 'Quero contratar o Fichaclin', description: 'Gostaria de contratar o Fichaclin para a clínica.',
+    });
+    expect(ticket.status).toBe(201);
+    expect((await session.manage(clinicId, 'POST', '/api/support/grants', { reason: 'Ajuda na configuração', hours: 2, ticketId: ticket.body.id })).status).toBe(201);
+    const support = (await session.manage(clinicId, 'GET', '/api/support')).body;
+    expect(support).toMatchObject({ seesAll: true, canManage: true });
+    expect(support.tickets).toHaveLength(1);
+    expect(support.grants).toHaveLength(1);
+
+    // Auditoria da clínica: eventos, filtro de pacientes e cadeia íntegra.
+    const actions = (await session.manage(clinicId, 'GET', '/api/audit')).body.events.map((e: any) => e.action);
+    expect(actions).toEqual(expect.arrayContaining(['clinic.update', 'support.grant', 'support.ticket_create']));
+    expect((await session.manage(clinicId, 'GET', '/api/audit/patients')).body.patients).toEqual([]);
+    expect((await session.manage(clinicId, 'GET', '/api/audit/verify')).body.intact).toBe(true);
+
+    // Quem responde pela conta leva todos os dados; abrir ou exportar UM prontuário depende de função clínica.
+    const bulk = await session.manage(clinicId, 'GET', '/api/patients/export-all');
+    expect(bulk.status).toBe(200);
+    expect((await owner.query("SELECT count(*)::int AS n FROM audit_log WHERE clinic_id = $1 AND action = 'record.export_bulk'", [clinicId])).rows[0].n).toBe(1);
+    expect((await session.manage(clinicId, 'GET', '/api/patients/00000000-0000-4000-8000-000000000000/export')).status).toBe(403);
+    expect((await session.manage(clinicId, 'GET', '/api/patients')).status).toBe(403);
+  });
+
+  it('quem não é Master não audita nem exporta em lote sem acesso clínico', async () => {
+    const rafael = await h.loginDev('rafael', clinicA);
+    const camila = await h.loginDev('camila', clinicA);
+    expect((await rafael.call('GET', '/api/audit/patients')).status).toBe(403);
+    expect((await camila.call('GET', '/api/audit/patients')).status).toBe(403);
+    expect((await camila.call('GET', '/api/patients/export-all')).status).toBe(403);
+    // Dentista (não Master) exporta em lote como antes: tem acesso clínico e permissão de exportar.
+    expect((await rafael.call('GET', '/api/patients/export-all')).status).toBe(200);
+  });
+});
+
 describe('Clínicas da conta e acesso por clínica', () => {
   let master: Session;
   let accountId: string;

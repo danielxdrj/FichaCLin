@@ -39,6 +39,8 @@ interface AccountCtx {
   trialEndsAt: string | null;
   trialDaysLeft: number | null;
   plan: string | null;
+  /** Recursos extras do plano da conta (valem para todas as clínicas dela). */
+  features: string[];
   maxUsers: number | null;
   /** Conta em teste vigente ou ativa (REQ-32): suspensa não cria nem amplia acessos. */
   writable: boolean;
@@ -70,6 +72,7 @@ async function loadAccount(db: PoolClient, req: FastifyRequest): Promise<Account
   const r = rows[0];
   if (!r) throw notFound('Conta não encontrada');
   const status: BillingStatus = r.trial_expired ? 'suspended' : r.billing_status;
+  const ent = entitlements({ status, plan: r.plan, overrides: r.feature_overrides });
   return {
     id: r.id,
     name: r.name,
@@ -80,7 +83,8 @@ async function loadAccount(db: PoolClient, req: FastifyRequest): Promise<Account
     trialEndsAt: r.trial_ends_at ? new Date(r.trial_ends_at).toISOString() : null,
     trialDaysLeft: r.trial_expired ? null : r.trial_days_left,
     plan: r.plan,
-    maxUsers: entitlements({ status, plan: r.plan, overrides: r.feature_overrides }).limits.maxUsers,
+    features: ent.features,
+    maxUsers: ent.limits.maxUsers,
     writable: status === 'trial' || status === 'active',
   };
 }
@@ -148,7 +152,7 @@ export async function workspaceRoutes(app: FastifyInstance) {
         account: {
           id: account.id, name: account.name, plan: account.plan, billingStatus: account.billingStatus,
           suspensionReason: account.suspensionReason, trialEndsAt: account.trialEndsAt, trialDaysLeft: account.trialDaysLeft,
-          responsible: account.responsible, writable: account.writable,
+          features: account.features, responsible: account.responsible, writable: account.writable,
         },
         clinics,
         masters,

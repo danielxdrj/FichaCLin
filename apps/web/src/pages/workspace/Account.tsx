@@ -25,8 +25,8 @@ export function WorkspaceAccountPage() {
         ))}
       </nav>
       {current === 'dados' && <AccountTab />}
-      {current === 'seguranca' && <SecurityTab personalOnly />}
-      {current === 'aparencia' && <AppearanceTab personalOnly />}
+      {current === 'seguranca' && <SecurityTab />}
+      {current === 'aparencia' && <AppearanceTab />}
     </>
   );
 }

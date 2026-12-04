@@ -1,6 +1,7 @@
+import { useRef } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useSession } from './lib/session';
-import { lastArea } from './lib/area';
+import { lastArea, rememberAccount } from './lib/area';
 import { Layout } from './components/Layout';
 import { WorkspaceLayout } from './components/WorkspaceLayout';
 import { Button } from './components/ui';
@@ -19,11 +20,21 @@ import { ExportPage } from './pages/Export';
 import { SettingsPage } from './pages/Settings';
 import { SupportPage } from './pages/Support';
 import { AgendaPage } from './pages/Agenda';
-import { AuditPage } from './pages/Audit';
 import { WorkspaceOverviewPage } from './pages/workspace/Overview';
 import { WorkspacePeoplePage } from './pages/workspace/People';
 import { WorkspaceMastersPage } from './pages/workspace/Masters';
 import { WorkspaceAccountPage } from './pages/workspace/Account';
+import { WorkspaceClinicPage, WorkspaceClinicsIndex } from './pages/workspace/Clinics';
+
+/**
+ * Endereços antigos da gestão do consultório (Configurações · Consultório, Automações e Plano; Auditoria).
+ * Agora ficam na clínica, dentro do Workspace, só para Masters; os demais voltam ao início.
+ */
+function ManagementMoved({ tab }: { tab: string }) {
+  const { me } = useSession();
+  const cur = me?.current;
+  return <Navigate to={cur?.master ? `/workspace/clinicas/${cur.clinicId}/${tab}` : '/'} replace />;
+}
 
 /**
  * Sequência de entrada: login → 2FA (REQ-24) → aceite de Termos/Política (REQ-03) → área.
@@ -36,6 +47,7 @@ import { WorkspaceAccountPage } from './pages/workspace/Account';
 export function App() {
   const { me, loading, error, refresh } = useSession();
   const { pathname } = useLocation();
+  const inSystem = useRef(false);
 
   if (loading) {
     return <div className="full-loading" role="status"><span className="spinner" aria-hidden="true" /></div>;
@@ -74,10 +86,16 @@ export function App() {
   }
   const master = me.masterOf.length > 0;
   if (master && (pathname === '/workspace' || pathname.startsWith('/workspace/'))) {
+    // Vindo do Sistema, o Workspace abre na conta do consultório em que a pessoa estava (quem administra mais
+    // de uma conta não cai na gestão de outra ao seguir um atalho).
+    if (inSystem.current && me.current?.master) rememberAccount(me.current.accountId);
+    inSystem.current = false;
     return (
       <Routes>
         <Route path="/workspace" element={<WorkspaceLayout />}>
           <Route index element={<WorkspaceOverviewPage />} />
+          <Route path="clinicas" element={<WorkspaceClinicsIndex />} />
+          <Route path="clinicas/:clinicId/:tab?/:itemId?" element={<WorkspaceClinicPage />} />
           <Route path="pessoas" element={<WorkspacePeoplePage />} />
           <Route path="masters" element={<WorkspaceMastersPage />} />
           <Route path="conta/:tab?" element={<WorkspaceAccountPage />} />
@@ -91,6 +109,8 @@ export function App() {
     if (master && !(lastArea() === 'sistema' && me.clinics.length > 0)) return <Navigate to="/workspace" replace />;
     return <ClinicPickerPage />;
   }
+  inSystem.current = true;
+  const cur = me.current;
 
   return (
     <Routes>
@@ -104,9 +124,12 @@ export function App() {
         <Route path="/agenda" element={<AgendaPage />} />
         <Route path="/suporte" element={<SupportPage />} />
         <Route path="/suporte/:ticketId" element={<SupportPage />} />
-        <Route path="/auditoria" element={<AuditPage />} />
         <Route path="/configuracoes/:tab?" element={<SettingsPage />} />
         {/* Endereços antigos e de entrada continuam funcionando */}
+        <Route path="/auditoria" element={<ManagementMoved tab="auditoria" />} />
+        <Route path="/configuracoes/consultorio" element={<ManagementMoved tab="dados" />} />
+        <Route path="/configuracoes/automacoes" element={<ManagementMoved tab="automacoes" />} />
+        <Route path="/configuracoes/plano" element={<Navigate to={cur.master ? '/workspace' : '/'} replace />} />
         <Route path="/usuarios" element={<Navigate to="/workspace/pessoas" replace />} />
         <Route path="/configuracoes/usuarios" element={<Navigate to="/workspace/pessoas" replace />} />
         <Route path="/modelo-anamnese" element={<Navigate to="/configuracoes/anamnese" replace />} />

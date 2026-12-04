@@ -60,6 +60,7 @@ O que existia:
    - A cor da marca aparece no **monograma do consultório** (menu e prévia) e nos **prontuários exportados e
      impressos**. Não muda as cores da interface de ninguém.
    - Esse bloco passou de Configurações › Aparência para Configurações › Consultório. Aparência ficou só pessoal.
+     Com o Workspace do Master (v0.12.0), ele fica em Workspace › Clínicas › Dados e identidade.
 6. **Menu superior de verdade:**
    - uma barra com a identidade do consultório, os módulos com marcação do item atual, a busca, o aviso do
      teste e o menu da conta (Configurações, Aparência, Trocar consultório, Sair);

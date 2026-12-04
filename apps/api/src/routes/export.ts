@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { strToU8, zipSync, type Zippable } from 'fflate';
-import { auditFor, auth, guards, requirePermission, tenant } from '../http/context.js';
+import { auditFor, auth, guards, requirePermission, tenant, type Guard } from '../http/context.js';
+import { forbidden } from '../http/errors.js';
 import { currentConsents, loadPatient } from './patients.js';
 import { recordToHtml } from '../services/record-html.js';
 import { clinicBrandHex } from '../domain/appearance.js';
@@ -95,6 +96,17 @@ export function csv(rows: (string | number | null)[][]): string {
 const exportGuards = (extra: ReturnType<typeof rateLimit>) =>
   [...guards(requirePermission('export'), requirePermission('clinical:read')), extra];
 
+/**
+ * Exportação em LOTE: quem atende com acesso aos dados clínicos, ou o Master da conta mesmo sem função de
+ * atendimento. Quem responde pela conta sempre pode levar todos os dados (REQ-32), inclusive se a equipe clínica
+ * tiver saído; abrir um prontuário no dia a dia continua dependendo da função. A exportação é auditada.
+ */
+const bulkAccess: Guard = async (req) => {
+  const a = auth(req);
+  if (!a.permissions.includes('clinical:read') && !a.master) throw forbidden();
+};
+const bulkExportGuards = (extra: ReturnType<typeof rateLimit>) => [...guards(requirePermission('export'), bulkAccess), extra];
+
 export async function exportRoutes(app: FastifyInstance) {
   app.get(
     '/api/patients/:id/export',
@@ -110,10 +122,10 @@ export async function exportRoutes(app: FastifyInstance) {
     },
   );
 
-  // Exportação em lote (todos, ativos ou inativos) — usada em Pacientes e em Configurações · Plano.
+  // Exportação em lote (todos, ativos ou inativos) — usada em Pacientes (Sistema) e na clínica do Workspace.
   app.get(
     '/api/patients/export-all',
-    { preHandler: exportGuards(rateLimit(RULES.exportBulk, (r) => r.auth?.clinicId ?? null)) },
+    { preHandler: bulkExportGuards(rateLimit(RULES.exportBulk, (r) => r.auth?.clinicId ?? null)) },
     async (req, reply) => {
       const { status } = z.object({ status: z.enum(['all', 'active', 'inactive']).default('all') }).parse(req.query);
       const a = auth(req);

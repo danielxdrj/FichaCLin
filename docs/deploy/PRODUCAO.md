@@ -178,7 +178,7 @@ Anote data, arquivo usado, tempo de restauração, contagens e quem fez o teste 
 6. Faça login de teste e confira a auditoria (Cadeia de integridade verificada).
 
 O backup é **interno da operação do Fichaclin**. A cópia que o consultório leva é a exportação completa
-(Configurações · Plano), que ele pode gerar quando quiser.
+(Workspace · Clínicas · Exportar dados), que um Master da conta pode gerar quando quiser.
 
 ## 7. O que este guia ainda não cobre
 

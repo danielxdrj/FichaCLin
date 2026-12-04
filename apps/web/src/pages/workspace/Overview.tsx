@@ -9,7 +9,8 @@ import { Button, Card, ErrorAlert, Field, Input, Modal, PageHead, Status, useToa
 
 /**
  * Workspace · Visão geral: as clínicas da conta, a situação da assinatura e quem administra.
- * Daqui o Master entra no Sistema de uma clínica em que atende, ou define a própria função para passar a atender.
+ * Daqui o Master abre a gestão de cada clínica, entra no Sistema de uma em que atende, ou define a própria função
+ * para passar a atender.
  */
 export function WorkspaceOverviewPage() {
   const { accountId, overview, reload } = useWorkspace();
@@ -56,7 +57,7 @@ export function WorkspaceOverviewPage() {
                 {clinics.map((c) => (
                   <tr key={c.id}>
                     <td>
-                      <span className="primary">{c.name}</span>
+                      <Link className="primary" to={`/workspace/clinicas/${c.id}`} title={`Administrar ${c.name}`}>{c.name}</Link>
                       <div className="subtle">{c.city ?? 'Cidade não informada'}{c.requireMfa ? ' · exige verificação em duas etapas' : ''}</div>
                     </td>
                     <td>
@@ -91,6 +92,19 @@ export function WorkspaceOverviewPage() {
               <dt>Responsável</dt><dd>{responsible ? `${responsible.name}${account.responsible ? ' (você)' : ''}` : '—'}</dd>
             </dl>
             <p className="subtle" style={{ marginTop: 12 }}>O plano e o teste grátis são da conta e valem para todas as clínicas dela.</p>
+            {account.billingStatus === 'suspended' && (
+              <p className="muted" style={{ marginTop: 8 }}>
+                A conta está em somente leitura. Nenhum dado foi apagado: a consulta, o suporte e a exportação de cada clínica continuam disponíveis.
+              </p>
+            )}
+            {clinics[0] && (
+              <div className="row wrap" style={{ marginTop: 12 }}>
+                <Link className={`btn btn-sm${account.billingStatus === 'active' ? '' : ' btn-primary'}`} to={`/workspace/clinicas/${clinics[0].id}/suporte?novo=contratar`}>
+                  {account.billingStatus === 'active' ? 'Falar com o suporte' : 'Contratar pelo suporte'}
+                </Link>
+                <Link className="btn btn-sm btn-ghost" to={`/workspace/clinicas/${clinics[0].id}/exportar`}>Exportar os dados</Link>
+              </div>
+            )}
           </Card>
           <Card title={`Masters (${masters.length})`} actions={<Link to="/workspace/masters">Gerenciar</Link>}>
             <div className="mini-list">

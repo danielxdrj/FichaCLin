@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { auth, guards, requirePermission, tenant } from '../http/context.js';
 
-/** Tela "Auditoria" (REQ-33): quem acessou cada prontuário. Leitura restrita ao dono. */
+/** Tela "Auditoria" (REQ-33): quem acessou cada prontuário. Leitura restrita ao Master da conta (Workspace). */
 export async function auditRoutes(app: FastifyInstance) {
   app.get('/api/audit', { preHandler: guards(requirePermission('audit:read')) }, async (req) => {
     const q = z
@@ -61,6 +61,16 @@ export async function auditRoutes(app: FastifyInstance) {
           ORDER BY u.name`,
       );
       return { users: rows };
+    }),
+  );
+
+  // Pacientes para o filtro da auditoria: só id e nome (os mesmos que já aparecem nas linhas do log). Fica aqui, e
+  // não em /patients, porque quem audita é o Master da conta, que pode não ter função de atendimento e, por
+  // isso, não abre o cadastro de pacientes.
+  app.get('/api/audit/patients', { preHandler: guards(requirePermission('audit:read')) }, async (req) =>
+    tenant(req, async (db) => {
+      const { rows } = await db.query('SELECT id, full_name AS "fullName" FROM patients ORDER BY full_name');
+      return { patients: rows };
     }),
   );
 
