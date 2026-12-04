@@ -87,7 +87,7 @@ export function harness(getApp: () => FastifyInstance, getOwner: () => pg.Client
    * informar o CRO, dentista do consultório (já entra nele). Sem CRO a pessoa seria só Master (ver workspace.test.ts).
    */
   async function signup(email: string, clinicName: string, password = 'senha-teste-123') {
-    const r = await anon('POST', '/api/auth/signup', { name: 'Dono Teste', email, password, clinicName, cro: 'CRO-SP 99999', acceptTerms: true });
+    const r = await anon('POST', '/api/auth/signup', { name: 'Dono Teste', email, password, clinicName, cro: 'CRO-SP 99999', plan: 'simples', acceptTerms: true });
     expect(r.status).toBe(201);
     const s = session(String(r.headers['set-cookie']).split(';')[0]);
     const clinicId = (await s.call('GET', '/api/auth/me')).body.current.clinicId as string;

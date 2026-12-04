@@ -73,7 +73,7 @@ describe('Contratação cria a conta', () => {
     expect((await session.call('POST', '/api/auth/select-clinic', { clinicId: second })).status).toBe(200);
     const inSecond = (await session.call('GET', '/api/auth/me')).body.current;
     expect(inSecond).toMatchObject({ clinicId: second, billingStatus: 'trial', plan: 'max' });
-    expect(inSecond.features).toEqual(['branding', 'automations', 'ai_radiografia']);
+    expect(inSecond.features).toEqual(['branding', 'automations', 'ai_radiografia', 'model3d']);
 
     // Teste vencido: as duas clínicas ficam somente leitura.
     await owner.query("UPDATE accounts SET trial_ends_at = now() - interval '1 minute' WHERE id = $1", [account.id]);

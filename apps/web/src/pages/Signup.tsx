@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api, post } from '../lib/api';
+import { PLAN_LABEL } from '../lib/format';
+import { formatPrice, planFromSearch, usePlanCatalog, type PlanKey } from '../lib/plans';
 import { useSession } from '../lib/session';
 import { Button, ErrorAlert, Field, Input, Modal, PasswordInput, usePageTitle } from '../components/ui';
 import { AuthFrame } from './Login';
@@ -39,10 +41,27 @@ export function TermsCheck({ checked, onChange }: { checked: boolean; onChange: 
   );
 }
 
-/** Cadastro de quem contrata: a pessoa vira Master (responsável pela assinatura) da conta, com a 1ª clínica e 7 dias grátis. */
+const PLAN_KEYS: PlanKey[] = ['simples', 'max'];
+const PLAN_PITCH: Record<PlanKey, string> = {
+  simples: 'Tudo o que é essencial para o atendimento.',
+  max: 'O essencial, mais automações, leitura de radiografia por IA e Modelo 3D.',
+};
+
+/**
+ * Cadastro de quem contrata: a pessoa vira Master (responsável pela assinatura) da conta, com a 1ª clínica.
+ * - O plano vem escolhido no link do site (`?plano=`): o teste grátis começa aqui. Sem ele, a pessoa escolhe o
+ *   plano no primeiro acesso ("Escolha o seu plano") e o teste começa lá.
+ * - "Você também atende pacientes?": quem atende informa o CRO e entra como dentista; quem só administra fica
+ *   Master, sem acesso aos prontuários.
+ */
 export function SignupPage() {
   usePageTitle('Criar conta');
   const { refresh } = useSession();
+  const navigate = useNavigate();
+  const { search } = useLocation();
+  const { catalog } = usePlanCatalog();
+  const [plan, setPlan] = useState<PlanKey | null>(() => planFromSearch(search));
+  const [attends, setAttends] = useState<boolean | null>(null);
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '', clinicName: '', cro: '' });
   const [accept, setAccept] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -52,14 +71,17 @@ export function SignupPage() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    if (attends === null) return setError(new Error('Diga se você também atende pacientes.'));
     if (form.password !== form.confirm) return setError(new Error('As senhas digitadas não são iguais.'));
     if (!accept) return setError(new Error('Para criar a conta, aceite os Termos de Uso e a Política de Privacidade.'));
     setBusy(true);
     try {
       await post('/auth/signup', {
         name: form.name, email: form.email, password: form.password, clinicName: form.clinicName,
-        cro: form.cro || null, acceptTerms: accept,
+        attends, cro: attends ? form.cro : null, plan, acceptTerms: accept,
       });
+      // A conta já nasceu com o plano: tira a escolha do endereço para a entrada seguir o caminho normal.
+      if (plan) navigate('/cadastro', { replace: true });
       await refresh();
     } catch (err) {
       setError(err);
@@ -70,16 +92,54 @@ export function SignupPage() {
   return (
     <AuthFrame>
       <div className="intro">
-        <h1>Comece o teste grátis</h1>
-        <p>7 dias com acesso completo, sem cartão. Você será o Master da conta: quem administra as clínicas e responde pela assinatura.</p>
+        <h1>{plan ? 'Comece o teste grátis' : 'Crie a sua conta'}</h1>
+        <p>
+          {plan ? `${catalog?.trialDays ?? 7} dias no plano ${PLAN_LABEL[plan]}, sem cartão.` : 'Ao entrar, você escolhe o plano e começa o teste grátis, sem cartão.'}{' '}
+          Você será o Master da conta: quem administra as clínicas e responde pela assinatura.
+        </p>
       </div>
       <form className="stack" onSubmit={submit}>
         <Field label="Seu nome completo"><Input value={form.name} onChange={(e) => set('name', e.target.value)} autoComplete="name" required autoFocus /></Field>
         <Field label="E-mail profissional"><Input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} autoComplete="username" required /></Field>
         <Field label="Nome do consultório"><Input value={form.clinicName} onChange={(e) => set('clinicName', e.target.value)} autoComplete="organization" required /></Field>
-        <Field label="CRO (se você atende)" hint="Com o CRO você já entra atendendo como dentista. Sem ele, você administra a conta e pode definir a sua função depois.">
-          <Input value={form.cro} onChange={(e) => set('cro', e.target.value)} placeholder="CRO-SP 12345" />
-        </Field>
+        {plan && (
+          <fieldset className="choice-group">
+            <legend>Plano</legend>
+            <div className="choice-row">
+              {PLAN_KEYS.map((k) => {
+                const info = catalog?.plans.find((x) => x.key === k);
+                return (
+                  <label key={k} className={`choice${plan === k ? ' checked' : ''}`}>
+                    <input type="radio" className="sr-only" name="plano" checked={plan === k} onChange={() => setPlan(k)} />
+                    <span className="choice-text">
+                      <strong>{PLAN_LABEL[k]}</strong>
+                      <small>{info ? `${formatPrice(info.monthlyPriceCents)} por mês` : 'Carregando o valor…'}</small>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <p className="hint">{PLAN_PITCH[plan]}</p>
+          </fieldset>
+        )}
+        <fieldset className="choice-group">
+          <legend>Você também atende pacientes?</legend>
+          <div className="choice-row">
+            <label className={`choice${attends === true ? ' checked' : ''}`}>
+              <input type="radio" className="sr-only" name="atende" checked={attends === true} onChange={() => setAttends(true)} />
+              <span className="choice-text"><strong>Sim, sou dentista</strong><small>Já entro atendendo no consultório.</small></span>
+            </label>
+            <label className={`choice${attends === false ? ' checked' : ''}`}>
+              <input type="radio" className="sr-only" name="atende" checked={attends === false} onChange={() => setAttends(false)} />
+              <span className="choice-text"><strong>Não, só administro</strong><small>Cuido da conta, sem acesso aos prontuários.</small></span>
+            </label>
+          </div>
+        </fieldset>
+        {attends && (
+          <Field label="CRO">
+            <Input value={form.cro} onChange={(e) => set('cro', e.target.value)} placeholder="CRO-SP 12345" required maxLength={30} />
+          </Field>
+        )}
         <Field label="Senha" hint="Pelo menos 10 caracteres, com letras e números.">
           <PasswordInput value={form.password} onChange={(e) => set('password', e.target.value)} autoComplete="new-password" required minLength={10} />
         </Field>

@@ -4,7 +4,7 @@ import { getPool } from '../db/pool.js';
 import { withTenant } from '../db/tenant.js';
 import { config } from '../config.js';
 import { effectivePermissions, type Permission, type Role } from '../domain/permissions.js';
-import { entitlements, type ExtraFeature, type Limits } from '../domain/entitlements.js';
+import { accountState, accountStateSql, entitlements, type AccountStateRow, type ExtraFeature, type Limits } from '../domain/entitlements.js';
 import { findSession } from '../services/session.js';
 import { audit, type AuditEvent } from '../services/audit.js';
 import { badRequest, forbidden, HttpError, unauthorized } from './errors.js';
@@ -27,7 +27,10 @@ export interface AuthContext {
   /** Função de atendimento neste consultório; null para o Master que não atende nele. */
   role: Role | null;
   permissions: Permission[];
-  /** Situação EFETIVA: teste vencido já conta como suspenso, mesmo antes da rotina gravar a mudança. */
+  /**
+   * Situação EFETIVA (domain/entitlements.ts, accountState): teste vencido já conta como suspenso, mesmo antes
+   * de a rotina gravar a mudança, e conta sem plano escolhido fica somente leitura (motivo `plan_required`).
+   */
   billingStatus: BillingStatus | null;
   suspensionReason: string | null;
   trialEndsAt: string | null;
@@ -58,16 +61,13 @@ export async function pendingLegalDocs(userId: string, db: Pick<PoolClient, 'que
 }
 
 /** Situação da CONTA a que o consultório pertence (plano, teste e pagamento são da conta, não da clínica). */
-interface ClinicState {
+interface ClinicState extends AccountStateRow {
   master: boolean;
   member: boolean;
   role: Role | null;
   permissions: string[] | null;
   account_id: string;
-  billing_status: BillingStatus;
-  suspension_reason: string | null;
   trial_ends_at: Date | null;
-  trial_expired: boolean;
   trial_days_left: number | null;
   plan: string | null;
   feature_overrides: unknown;
@@ -107,7 +107,7 @@ export async function loadAuth(req: FastifyRequest): Promise<void> {
       const c = await db.query<ClinicState>(
         `SELECT app_is_master(a.id) AS master, (m.id IS NOT NULL) AS member, m.role, m.permissions,
                 a.id AS account_id, a.billing_status, a.suspension_reason, a.trial_ends_at, a.plan, a.feature_overrides,
-                (a.billing_status = 'trial' AND a.trial_ends_at IS NOT NULL AND a.trial_ends_at <= now()) AS trial_expired,
+                ${accountStateSql('a')},
                 CASE WHEN a.billing_status = 'trial' AND a.trial_ends_at IS NOT NULL
                      THEN greatest(0, ceil(extract(epoch FROM a.trial_ends_at - now()) / 86400))::int END AS trial_days_left
            FROM clinics c JOIN accounts a ON a.id = c.account_id
@@ -123,7 +123,8 @@ export async function loadAuth(req: FastifyRequest): Promise<void> {
 
   if (managed && !ctx.clinic?.master) throw forbidden('Você não administra esta clínica');
   const c = ctx.clinic && (managed ? ctx.clinic.master : ctx.clinic.member) ? ctx.clinic : null;
-  const status: BillingStatus | null = !c ? null : c.trial_expired ? 'suspended' : c.billing_status;
+  const state = c ? accountState(c) : null;
+  const status: BillingStatus | null = state?.status ?? null;
   const ent = entitlements({ status, plan: c?.plan ?? null, overrides: c?.feature_overrides });
   req.auth = {
     sessionId: session.id,
@@ -139,7 +140,7 @@ export async function loadAuth(req: FastifyRequest): Promise<void> {
     role: c?.role ?? null,
     permissions: c ? effectivePermissions(c.role, c.permissions, c.master) : [],
     billingStatus: status,
-    suspensionReason: c ? (c.trial_expired ? 'trial_expired' : c.suspension_reason) : null,
+    suspensionReason: state?.reason ?? null,
     trialEndsAt: c?.trial_ends_at ? new Date(c.trial_ends_at).toISOString() : null,
     trialDaysLeft: c && !c.trial_expired ? c.trial_days_left : null,
     plan: c?.plan ?? null,
@@ -202,6 +203,10 @@ export function requireFeature(f: ExtraFeature): Guard {
 export const requireWritable: Guard = async (req) => {
   const s = req.auth?.billingStatus;
   if (s === 'trial' || s === 'active') return;
+  if (req.auth?.suspensionReason === 'plan_required') {
+    throw new HttpError(402, 'PLAN_REQUIRED',
+      'A conta ainda não tem plano. O responsável pela assinatura escolhe o plano no Workspace para começar o teste grátis.');
+  }
   if (req.auth?.suspensionReason === 'trial_expired') {
     throw new HttpError(402, 'TRIAL_EXPIRED',
       'O período de teste terminou. Os dados continuam disponíveis para consulta e exportação; fale com o suporte para contratar.');

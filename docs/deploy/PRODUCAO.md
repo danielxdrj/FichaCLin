@@ -80,8 +80,19 @@ próximo uso; depois de algumas semanas, remova a antiga.
 
 ## 4. Primeiro acesso
 
-O cliente cria a conta pela própria tela de entrada ("Comece o teste grátis de 7 dias"); a equipe do
-consultório entra por **convite** (Workspace · Usuários e acessos). Ninguém define senha de outra pessoa.
+O cliente cria a conta pela própria tela de cadastro; a equipe do consultório entra por **convite**
+(Workspace · Usuários e acessos). Ninguém define senha de outra pessoa.
+
+**Plano e teste grátis.** Os planos são **Simples** e **Max**; os preços, o que cada um inclui e a duração do
+teste ficam num lugar só (`apps/api/src/domain/entitlements.ts`) e saem pela rota pública `GET /api/plans`.
+
+- O link do site leva o plano escolhido: `/cadastro?plano=simples` ou `/cadastro?plano=max`. O teste grátis de
+  7 dias começa no cadastro, já no plano escolhido, sem cartão.
+- Quem se cadastra sem plano no link escolhe no primeiro acesso (**Workspace · Plano**, "Escolha o seu plano").
+  Até a escolha, nada é gravado nas clínicas da conta (somente leitura, código `PLAN_REQUIRED`).
+- Só quem responde pela assinatura escolhe o plano, e o teste vale **uma vez por conta**.
+- O cadastro pergunta se a pessoa também atende: quem atende informa o CRO e entra como dentista; quem só
+  administra fica Master, sem acesso aos prontuários.
 
 **Antes de abrir o cadastro**, publique os Termos de Uso e a Política de Privacidade revisados pelo advogado
 (tabela `legal_documents`, uma linha por versão) — REQ-34. Sem eles, o cadastro responde "indisponível".
@@ -117,6 +128,10 @@ duas pessoas. O responsável anterior continua Master comum; o novo decide se o 
 **Fim do teste grátis.** A API trata o teste vencido como somente leitura na hora e, a cada 15 minutos, grava a
 mudança (`suspended`, motivo `trial_expired`) com auditoria.
 
+**Lembretes do teste.** Na mesma rotina, quem responde pela assinatura recebe um e-mail no 5º e outro no 7º dia
+do teste (uma vez cada, mesmo com várias réplicas da API). Eles **só saem com um provedor de e-mail configurado**
+(`setMailer`, ver `apps/api/src/services/mailer.ts`); sem provedor nada é enviado nem marcado como avisado.
+
 O plano, o teste e a situação de pagamento são da **conta** (tabela `accounts`), e valem para todas as clínicas
 dela. Quem contratou é o Master responsável pela assinatura (`accounts.owner_user_id`). Para ativar uma conta
 contratada ou trocar o plano (`simples` ou `max`):
@@ -126,6 +141,9 @@ contratada ou trocar o plano (`simples` ou `max`):
 UPDATE accounts SET billing_status = 'active', suspension_reason = NULL, suspended_at = NULL WHERE id = '<id-da-conta>';
 UPDATE accounts SET plan = 'max' WHERE id = '<id-da-conta>';
 ```
+
+O Modelo 3D faz parte do plano Max. Para liberar a uma conta do Simples (por exemplo, quem já usava antes da
+mudança): `UPDATE accounts SET feature_overrides = feature_overrides || '{"model3d": true}' WHERE id = '<id-da-conta>';`
 
 ## 5. Atualizar versão
 

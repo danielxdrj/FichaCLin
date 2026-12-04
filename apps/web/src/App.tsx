@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useSession } from './lib/session';
 import { lastArea, rememberAccount } from './lib/area';
+import { planFromSearch } from './lib/plans';
 import { Layout } from './components/Layout';
 import { WorkspaceLayout } from './components/WorkspaceLayout';
 import { Button } from './components/ui';
@@ -25,6 +26,7 @@ import { WorkspacePeoplePage } from './pages/workspace/People';
 import { WorkspaceMastersPage } from './pages/workspace/Masters';
 import { WorkspaceAccountPage } from './pages/workspace/Account';
 import { WorkspaceClinicPage, WorkspaceClinicsIndex } from './pages/workspace/Clinics';
+import { WorkspacePlanPage } from './pages/workspace/Plan';
 
 /**
  * Endereços antigos da gestão do consultório (Configurações · Consultório, Automações e Plano; Auditoria).
@@ -46,7 +48,7 @@ function ManagementMoved({ tab }: { tab: string }) {
  */
 export function App() {
   const { me, loading, error, refresh } = useSession();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const inSystem = useRef(false);
 
   if (loading) {
@@ -85,6 +87,13 @@ export function App() {
     );
   }
   const master = me.masterOf.length > 0;
+  // Quem já está dentro e chega em /cadastro (botão de plano do site, ou o fim do próprio cadastro sem plano)
+  // vai para o plano no Workspace: escolher, se a conta que a pessoa responde ainda não tem; ver, se já tem.
+  if (master && pathname === '/cadastro') {
+    const pending = me.masterOf.find((a) => a.responsible && a.planPending);
+    if (pending) rememberAccount(pending.accountId);
+    if (pending || planFromSearch(search)) return <Navigate to={`/workspace/plano${search}`} replace />;
+  }
   if (master && (pathname === '/workspace' || pathname.startsWith('/workspace/'))) {
     // Vindo do Sistema, o Workspace abre na conta do consultório em que a pessoa estava (quem administra mais
     // de uma conta não cai na gestão de outra ao seguir um atalho).
@@ -98,6 +107,7 @@ export function App() {
           <Route path="clinicas/:clinicId/:tab?/:itemId?" element={<WorkspaceClinicPage />} />
           <Route path="pessoas" element={<WorkspacePeoplePage />} />
           <Route path="masters" element={<WorkspaceMastersPage />} />
+          <Route path="plano" element={<WorkspacePlanPage />} />
           <Route path="conta/:tab?" element={<WorkspaceAccountPage />} />
           <Route path="*" element={<Navigate to="/workspace" replace />} />
         </Route>

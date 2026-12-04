@@ -7,7 +7,7 @@ import { withTenant } from '../db/tenant.js';
 import { auth, authed, type BillingStatus } from '../http/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, unauthorized } from '../http/errors.js';
 import { effectivePermissions, GRANTABLE, ROLE_DEFAULTS, ROLES, type Permission, type Role } from '../domain/permissions.js';
-import { entitlements } from '../domain/entitlements.js';
+import { accountState, accountStateSql, entitlements, isPlan, PLAN_LABEL, PLANS, TRIAL_DAYS, type AccountStateRow } from '../domain/entitlements.js';
 import { DEFAULT_ANAMNESIS } from '../domain/anamnesis-default.js';
 import { audit } from '../services/audit.js';
 import { verifyPassword } from '../services/password.js';
@@ -46,16 +46,13 @@ interface AccountCtx {
   writable: boolean;
 }
 
-interface AccountRow {
+interface AccountRow extends AccountStateRow {
   id: string;
   name: string;
   owner_user_id: string;
-  billing_status: BillingStatus;
-  suspension_reason: string | null;
   trial_ends_at: Date | null;
   plan: string | null;
   feature_overrides: unknown;
-  trial_expired: boolean;
   trial_days_left: number | null;
 }
 
@@ -63,7 +60,7 @@ async function loadAccount(db: PoolClient, req: FastifyRequest): Promise<Account
   const { accountId } = z.object({ accountId: z.string().uuid() }).parse(req.params);
   const { rows } = await db.query<AccountRow>(
     `SELECT a.id, a.name, a.owner_user_id, a.billing_status, a.suspension_reason, a.trial_ends_at, a.plan, a.feature_overrides,
-            (a.billing_status = 'trial' AND a.trial_ends_at IS NOT NULL AND a.trial_ends_at <= now()) AS trial_expired,
+            ${accountStateSql('a')},
             CASE WHEN a.billing_status = 'trial' AND a.trial_ends_at IS NOT NULL
                  THEN greatest(0, ceil(extract(epoch FROM a.trial_ends_at - now()) / 86400))::int END AS trial_days_left
        FROM accounts a WHERE a.id = $1 AND app_is_master(a.id)`,
@@ -71,7 +68,7 @@ async function loadAccount(db: PoolClient, req: FastifyRequest): Promise<Account
   );
   const r = rows[0];
   if (!r) throw notFound('Conta não encontrada');
-  const status: BillingStatus = r.trial_expired ? 'suspended' : r.billing_status;
+  const { status, reason } = accountState(r);
   const ent = entitlements({ status, plan: r.plan, overrides: r.feature_overrides });
   return {
     id: r.id,
@@ -79,7 +76,7 @@ async function loadAccount(db: PoolClient, req: FastifyRequest): Promise<Account
     ownerUserId: r.owner_user_id,
     responsible: r.owner_user_id === auth(req).userId,
     billingStatus: status,
-    suspensionReason: r.trial_expired ? 'trial_expired' : r.suspension_reason,
+    suspensionReason: reason,
     trialEndsAt: r.trial_ends_at ? new Date(r.trial_ends_at).toISOString() : null,
     trialDaysLeft: r.trial_expired ? null : r.trial_days_left,
     plan: r.plan,
@@ -96,6 +93,9 @@ function inAccount<T>(req: FastifyRequest, fn: (db: PoolClient, account: Account
 
 function assertWritable(account: AccountCtx) {
   if (account.writable) return;
+  if (account.suspensionReason === 'plan_required') {
+    throw new HttpError(402, 'PLAN_REQUIRED', 'Escolha o plano da conta para começar o teste grátis.');
+  }
   if (account.suspensionReason === 'trial_expired') {
     throw new HttpError(402, 'TRIAL_EXPIRED', 'O período de teste terminou. Para continuar, é preciso assinar.');
   }
@@ -406,6 +406,28 @@ export async function workspaceRoutes(app: FastifyInstance) {
       await securityEvent(req, me, 'account.transferred_out');
       await securityEvent(req, body.userId, 'account.transferred_in');
       return { ok: true };
+    },
+  );
+
+  // Escolha do plano por quem se cadastrou sem escolher ("Escolha o seu plano"). Só o responsável pela assinatura,
+  // e só enquanto a conta não tem plano: a escolha inicia o teste grátis, que vale uma vez por conta. Mudar de
+  // plano depois é outro caminho (assinatura). O banco confere tudo de novo (choose_account_plan, migração 017).
+  app.post(
+    '/api/workspace/accounts/:accountId/plan',
+    { preHandler: authed },
+    async (req) => {
+      const body = z.object({ plan: z.enum(PLANS, { errorMap: () => ({ message: 'Escolha o plano Simples ou o Max' }) }) }).parse(req.body);
+      return inAccount(req, async (db, account) => {
+        if (!account.responsible) throw forbidden('Só quem responde pela assinatura escolhe o plano da conta.');
+        if (isPlan(account.plan)) throw conflict(`A conta já está no plano ${PLAN_LABEL[account.plan]}. Para mudar de plano, fale com o suporte.`);
+        const clinics = await clinicIds(db, account.id);
+        const { rows } = await db.query<{ trial_ends_at: Date | null }>(
+          'SELECT choose_account_plan($1, $2, $3) AS trial_ends_at', [account.id, body.plan, TRIAL_DAYS],
+        );
+        const trialEndsAt = rows[0].trial_ends_at ? new Date(rows[0].trial_ends_at).toISOString() : null;
+        await auditAccount(db, req, clinics, account.id, 'account.plan_chosen', { plan: body.plan, trialEndsAt });
+        return { ok: true, plan: body.plan, trialEndsAt, trialDays: TRIAL_DAYS };
+      });
     },
   );
 }

@@ -10,9 +10,12 @@ export interface CurrentClinic {
   master: boolean;
   role: string;
   permissions: string[];
-  /** Situação efetiva: teste vencido já aparece como 'suspended' (motivo 'trial_expired'). */
+  /**
+   * Situação efetiva: teste vencido já aparece como 'suspended' (motivo 'trial_expired'), e conta que ainda não
+   * escolheu o plano também (motivo 'plan_required').
+   */
   billingStatus: 'trial' | 'active' | 'suspended' | null;
-  suspensionReason: 'trial_expired' | 'nonpayment' | 'manual' | null;
+  suspensionReason: 'trial_expired' | 'plan_required' | 'nonpayment' | 'manual' | null;
   trialEndsAt: string | null;
   trialDaysLeft: number | null;
   plan: string | null;
@@ -30,8 +33,11 @@ export interface Me {
   pendingLegal: { id: string; kind: string; version: number; title: string }[];
   /** Consultórios em que a pessoa atende (tem função ativa). */
   clinics: { id: string; name: string; accountId: string; role: string; billingStatus: string; city: string | null }[];
-  /** Contas que a pessoa administra como Master (Workspace). `responsible`: responde pela assinatura. */
-  masterOf: { accountId: string; name: string; responsible: boolean }[];
+  /**
+   * Contas que a pessoa administra como Master (Workspace). `responsible`: responde pela assinatura.
+   * `planPending`: a conta ainda não escolheu o plano.
+   */
+  masterOf: { accountId: string; name: string; responsible: boolean; planPending: boolean }[];
   current: CurrentClinic | null;
 }
 
