@@ -92,9 +92,11 @@ export function TemplateEditorPage() {
       {!loaded && <Skeleton lines={8} />}
       {loaded && <div className="grid-2">
         <Card title={<Input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Título do modelo" />}>
-          <div className="stack" style={{ gap: 8 }}>
+          <div className="stack" style={{ gap: 12 }}>
+            {/* Perguntas separadas por linhas finas (sem cartão dentro do painel). */}
+            <div className="divided-list">
             {questions.map((q, i) => (
-              <div key={i} className="card card-body" style={{ padding: 12 }}>
+              <div key={i} className="divided-item">
                 <div className="row wrap">
                   <span className="subtle" style={{ width: 22 }}>{i + 1}.</span>
                   <div style={{ flex: 1, minWidth: 240 }}><Input value={q.text} placeholder="Texto da pergunta" aria-label={`Pergunta ${i + 1}`} maxLength={300} onChange={(e) => update(i, { text: e.target.value })} /></div>
@@ -110,6 +112,7 @@ export function TemplateEditorPage() {
                 </div>
               </div>
             ))}
+            </div>
             {!readOnly && <button className="btn" onClick={add}>+ Adicionar pergunta</button>}
           </div>
         </Card>
