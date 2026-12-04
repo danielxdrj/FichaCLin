@@ -412,14 +412,16 @@ describe('Cadastro do cliente e dispositivo lembrado', () => {
   it('cria conta com 7 dias grátis, já dentro do consultório, sem exigir 2FA', async () => {
     const r = await app.inject({
       method: 'POST', url: '/api/auth/signup', headers: { 'x-fichaclin': '1' },
-      payload: { name: 'Cliente Novo', email: 'cliente.novo@dev.fichaclin.test', password: 'senha-teste-123', clinicName: 'Consultório Novo', acceptTerms: true },
+      payload: { name: 'Cliente Novo', email: 'cliente.novo@dev.fichaclin.test', password: 'senha-teste-123', clinicName: 'Consultório Novo', cro: 'CRO-SP 12345', acceptTerms: true },
     });
     expect(r.statusCode).toBe(201);
     const cookie = String(r.headers['set-cookie']).split(';')[0];
     const me = (await inject(cookie, 'GET', '/api/auth/me')).body;
     expect(me.mfa).toMatchObject({ required: false, enabled: false });
     expect(me.pendingLegal).toEqual([]);
-    expect(me.current).toMatchObject({ role: 'owner', billingStatus: 'trial' });
+    // Quem contrata é Master da conta; por ter informado o CRO, também atende como dentista e já entra no consultório.
+    expect(me.current).toMatchObject({ role: 'dentist', master: true, billingStatus: 'trial' });
+    expect(me.masterOf).toEqual([{ accountId: me.current.accountId, name: 'Consultório Novo', responsible: true }]);
     const clinic = (await inject(cookie, 'GET', '/api/clinic')).body;
     const days = (new Date(clinic.trialEndsAt).getTime() - Date.now()) / 86400000;
     expect(days).toBeGreaterThan(6.9);
@@ -427,7 +429,7 @@ describe('Cadastro do cliente e dispositivo lembrado', () => {
     // Modelo de anamnese inicial criado; isolamento: não vê pacientes de outros consultórios.
     expect((await inject(cookie, 'GET', '/api/anamnesis/template')).body.template.version).toBe(1);
     expect((await inject(cookie, 'GET', '/api/patients')).body.patients).toEqual([]);
-    // Dono sem 2FA não consegue exigir 2FA da equipe (evita se trancar fora).
+    // Master sem 2FA não consegue exigir 2FA da equipe (evita se trancar fora).
     const lock = await inject(cookie, 'PUT', '/api/clinic/security', { requireMfa: true });
     expect(lock.status).toBe(409);
     expect(lock.body.code).toBe('OWNER_MFA_REQUIRED');

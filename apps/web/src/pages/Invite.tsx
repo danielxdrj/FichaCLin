@@ -44,7 +44,7 @@ function forgetToken() {
 }
 
 /**
- * Convite para entrar na equipe de um consultório (link de uso único gerado pelo proprietário).
+ * Convite para entrar na equipe de um consultório (link de uso único gerado por um Master da conta).
  * Quem não tem conta cria a própria senha; quem já tem entra com ela e aceita. O dono nunca define senha.
  * A tela oferece os dois caminhos (não revela se o e-mail já tem conta).
  */
@@ -179,9 +179,9 @@ export function InvitePage() {
           <form className="stack" onSubmit={register}>
             <Field label="E-mail"><Input value={info.email} disabled /></Field>
             <Field label="Seu nome completo"><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoComplete="name" required autoFocus /></Field>
-            {(info.role === 'dentist' || info.role === 'owner') && (
-              <Field label={info.role === 'dentist' ? 'CRO' : 'CRO (se você atende)'} hint="Aparece nos registros clínicos que você assinar.">
-                <Input value={form.cro} onChange={(e) => setForm({ ...form, cro: e.target.value })} placeholder="CRO-SP 12345" required={info.role === 'dentist'} />
+            {info.role === 'dentist' && (
+              <Field label="CRO" hint="Aparece nos registros clínicos que você assinar.">
+                <Input value={form.cro} onChange={(e) => setForm({ ...form, cro: e.target.value })} placeholder="CRO-SP 12345" required />
               </Field>
             )}
             <Field label="Crie sua senha" hint="Pelo menos 10 caracteres, com letras e números. Só você conhece esta senha.">

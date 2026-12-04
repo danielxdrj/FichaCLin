@@ -171,13 +171,13 @@ describe('Acesso cruzado entre consultórios (REQ-26)', () => {
   });
 
   it('o mesmo usuário em dois consultórios só enxerga o consultório da sessão', async () => {
-    // Helena é dona de A e de B. Na sessão de A, o vínculo dela em B não pode ser alterado.
+    // Helena atende em A e em B. Na sessão de A, o vínculo dela em B não pode ser alterado.
     const helenaA = await h.loginDev('helena', clinicA);
     const hb = (await owner.query(
       "SELECT m.id FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.clinic_id = $1 AND u.email = 'helena.prado@dev.fichaclin.test'",
       [clinicB],
     )).rows[0].id;
-    expect((await helenaA.call('PATCH', `/api/memberships/${hb}`, { role: 'owner' })).status).toBe(404);
+    expect((await helenaA.call('PATCH', `/api/memberships/${hb}`, { role: 'reception' })).status).toBe(404);
     const patientB = (await owner.query('SELECT id FROM patients WHERE clinic_id = $1 LIMIT 1', [clinicB])).rows[0].id;
     expect((await helenaA.call('GET', `/api/patients/${patientB}/entries`)).status).toBe(404);
   });
@@ -455,7 +455,7 @@ describe('Convites (o dono não define senha de ninguém)', () => {
     expect(b.status).toBe(201);
     expect(Object.keys(a.body).sort()).toEqual(Object.keys(b.body).sort());
     const camila = await h.loginDev('camila', clinicA);
-    expect((await camila.call('POST', '/api/invitations', { email: 'x@dev.fichaclin.test', role: 'owner' })).status).toBe(403);
+    expect((await camila.call('POST', '/api/invitations', { email: 'x@dev.fichaclin.test', role: 'reception' })).status).toBe(403);
     expect((await helena.call('POST', `/api/invitations/${a.body.id}/revoke`)).status).toBe(200);
     const token = String(a.body.link).split('/convite#')[1];
     expect((await h.anon('POST', '/api/invitations/register', { token, name: 'Tarde Demais', password: 'senha-teste-123', acceptTerms: true })).status).toBe(410);
@@ -481,9 +481,14 @@ describe('Convites (o dono não define senha de ninguém)', () => {
 
   it('convite de dentista aceito por conta sem CRO usa o CRO do convite', async () => {
     const { session: dono } = await h.signup('dono.cro@dev.fichaclin.test', 'Consultório CRO');
-    const sem = await h.signup('sem.cro@dev.fichaclin.test', 'Consultório Sem CRO');
+    // Conta já existente e sem CRO (contratou outra conta só para administrar, sem atender).
+    const reg = await h.anon('POST', '/api/auth/signup', {
+      name: 'Pessoa Sem CRO', email: 'sem.cro@dev.fichaclin.test', password: 'senha-teste-123', clinicName: 'Consultório Sem CRO', acceptTerms: true,
+    });
+    expect(reg.status).toBe(201);
+    const sem = h.session(String(reg.headers['set-cookie']).split(';')[0]);
     const inv = await dono.call('POST', '/api/invitations', { email: 'sem.cro@dev.fichaclin.test', role: 'dentist', cro: 'CRO-SP 55555' });
-    expect((await sem.session.call('POST', '/api/invitations/accept', { token: String(inv.body.link).split('/convite#')[1] })).status).toBe(200);
+    expect((await sem.call('POST', '/api/invitations/accept', { token: String(inv.body.link).split('/convite#')[1] })).status).toBe(200);
     expect((await owner.query("SELECT cro FROM users WHERE email = 'sem.cro@dev.fichaclin.test'")).rows[0].cro).toBe('CRO-SP 55555');
   });
 

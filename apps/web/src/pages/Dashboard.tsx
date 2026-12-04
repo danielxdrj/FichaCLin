@@ -32,7 +32,7 @@ const STATUS_TONE: Record<string, [Tone, string, string?]> = {
 const STEPS: Record<string, { label: string; to: string }> = {
   clinic: { label: 'Complete os dados do consultório', to: '/configuracoes/consultorio' },
   professionals: { label: 'Informe o CRO de quem atende', to: '/configuracoes/conta' },
-  team: { label: 'Convide a equipe', to: '/configuracoes/usuarios' },
+  team: { label: 'Convide a equipe', to: '/workspace/pessoas' },
   patient: { label: 'Cadastre o primeiro paciente', to: '/pacientes/novo' },
   anamnesis: { label: 'Registre a primeira anamnese', to: '/pacientes' },
   odontogram: { label: 'Preencha o primeiro odontograma', to: '/pacientes' },

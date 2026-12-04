@@ -13,16 +13,15 @@ import {
 } from '../components/ui';
 import { RecoveryCodes, TwoFactorSetup } from '../components/TwoFactorSetup';
 import { ExportAllButton } from '../components/ExportAll';
-import { UsersPage } from './Users';
 import { TemplateEditorPage } from './TemplateEditor';
 
 /**
  * Configurações = administração do consultório e da própria conta. As abas aparecem conforme a permissão,
  * e cada rota da API valida a permissão de novo (a interface não é barreira de segurança).
+ * Pessoas, funções e acessos ficam no Workspace do Master (Usuários e acessos), não aqui.
  */
 const TABS: { key: string; label: string; perm?: string }[] = [
   { key: 'consultorio', label: 'Consultório' },
-  { key: 'usuarios', label: 'Usuários e papéis', perm: 'users:manage' },
   { key: 'anamnese', label: 'Modelo de anamnese', perm: 'anamnesis:template' },
   { key: 'conta', label: 'Minha conta' },
   { key: 'seguranca', label: 'Segurança' },
@@ -46,7 +45,6 @@ export function SettingsPage() {
         ))}
       </nav>
       {current === 'consultorio' && <ClinicTab />}
-      {current === 'usuarios' && <UsersPage />}
       {current === 'anamnese' && <TemplateEditorPage />}
       {current === 'conta' && <AccountTab />}
       {current === 'seguranca' && <SecurityTab />}
@@ -108,7 +106,7 @@ function ClinicTab() {
     <form className="grid-2" onSubmit={save}>
       <div className="stack">
         <Card title="Dados do consultório">
-          {!can('clinic:manage') && <p className="subtle" style={{ marginBottom: 12 }}>Só o(a) proprietário(a) altera estes dados.</p>}
+          {!can('clinic:manage') && <p className="subtle" style={{ marginBottom: 12 }}>Só um Master da conta altera estes dados.</p>}
           <fieldset disabled={!editable} style={{ border: 0, padding: 0, margin: 0 }}>
             <div className="form-grid">
               <Field className="col-6" label="Nome fantasia *" hint="Aparece no menu e nos documentos exportados."><Input value={c.name ?? ''} onChange={(e) => set('name', e.target.value)} required /></Field>
@@ -181,7 +179,7 @@ interface Account {
 }
 
 /** Minha conta: nome, CRO, troca de senha, sessões e atividade de segurança da própria conta. */
-function AccountTab() {
+export function AccountTab() {
   const { refresh } = useSession();
   const toast = useToast();
   const [acc, setAcc] = useState<Account | null>(null);
@@ -307,11 +305,13 @@ function AccountTab() {
 }
 
 /**
- * Segurança: 2FA opcional por usuário (com códigos de recuperação) e opção do dono de exigir 2FA
+ * Segurança: 2FA opcional por usuário (com códigos de recuperação) e opção do Master de exigir 2FA
  * de toda a equipe. Divergência documentada em relação ao PDF (REQ-24).
+ * `personalOnly` (Workspace · Minha conta): só a parte da própria pessoa, sem a política do consultório.
  */
-function SecurityTab() {
-  const { me, can, refresh } = useSession();
+export function SecurityTab({ personalOnly = false }: { personalOnly?: boolean }) {
+  const { me, can: canIn, refresh } = useSession();
+  const can = useCallback((perm: string) => !personalOnly && canIn(perm), [personalOnly, canIn]);
   const toast = useToast();
   const [enabling, setEnabling] = useState(false);
   const [disableCode, setDisableCode] = useState('');
@@ -462,8 +462,9 @@ function SecurityTab() {
 /**
  * Aparência PESSOAL: modo, paleta e posição do menu. Fica na conta da pessoa (vale em qualquer computador)
  * e não muda nada para o restante da equipe. A identidade do consultório fica na aba Consultório.
+ * `personalOnly` (Workspace · Minha conta): sem o atalho para a aba Consultório, que é do Sistema.
  */
-function AppearanceTab() {
+export function AppearanceTab({ personalOnly = false }: { personalOnly?: boolean }) {
   const { appearance, theme, update } = useAppearance();
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [error, setError] = useState<unknown>(null);
@@ -509,10 +510,12 @@ function AppearanceTab() {
 
       <ErrorAlert error={error} />
       <div className="row wrap" style={{ justifyContent: 'space-between' }}>
-        <p className="subtle">
-          Logotipo e cor da marca do consultório valem para toda a equipe e ficam em{' '}
-          <Link to="/configuracoes/consultorio">Configurações › Consultório</Link>.
-        </p>
+        {personalOnly ? <span /> : (
+          <p className="subtle">
+            Logotipo e cor da marca do consultório valem para toda a equipe e ficam em{' '}
+            <Link to="/configuracoes/consultorio">Configurações › Consultório</Link>.
+          </p>
+        )}
         <button type="button" className="btn btn-ghost" disabled={isDefault} onClick={() => change(DEFAULT_APPEARANCE)}>
           Voltar ao padrão
         </button>
@@ -522,7 +525,7 @@ function AppearanceTab() {
 }
 
 /**
- * Identidade INSTITUCIONAL do consultório (proprietário; recurso do plano): logotipo e cor da marca.
+ * Identidade INSTITUCIONAL do consultório (Master da conta; recurso do plano): logotipo e cor da marca.
  * Aparecem para toda a equipe no monograma do menu e nos prontuários exportados; não mudam as cores da
  * interface de ninguém (essas são escolha pessoal, em Aparência).
  */
@@ -644,7 +647,7 @@ function ClinicIdentityCard({ clinicName }: { clinicName: string }) {
                 <div><button type="button" className="btn-link" disabled={busy === 'color'} onClick={() => setBrandColor(null)}>Usar sem cor da marca</button></div>
               )}
             </div>
-            {!can('clinic:manage') && <p className="subtle">Só o(a) proprietário(a) altera a identidade do consultório.</p>}
+            {!can('clinic:manage') && <p className="subtle">Só um Master da conta altera a identidade do consultório.</p>}
           </>
         )}
         <ErrorAlert error={error} />
@@ -823,7 +826,7 @@ function PlanTab() {
             <p className="subtle">O prontuário deve ser guardado por no mínimo 20 anos (Lei 13.787/2018), mesmo se você deixar de usar o sistema.</p>
             {can('export') && can('clinical:read')
               ? <div><ExportAllButton scope="all" label="Exportar todos os pacientes" onDone={(n) => toast.show(`${n} ${n === 1 ? 'prontuário exportado' : 'prontuários exportados'}`)} /></div>
-              : <p className="subtle">Peça ao(à) proprietário(a) ou a um(a) dentista para exportar.</p>}
+              : <p className="subtle">Peça a um Master da conta ou a um(a) dentista para exportar.</p>}
           </div>
         </div>
       </Section>

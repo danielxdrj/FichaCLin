@@ -101,6 +101,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .drawer-backdrop { display: none; }
 .menu-btn { display: none; }
 
+/* Troca de área "Workspace | Sistema" (só para quem é Master da conta). No menu lateral ocupa a largura do menu;
+   recolhido, vira um botão no rodapé. No menu superior some em telas estreitas (fica no menu da conta). */
+.area-switch { display: flex; flex: none; }
+.sidebar .area-switch { margin: 0 var(--sp-3) var(--sp-2); }
+.sidebar .area-switch .segmented { display: grid; grid-template-columns: 1fr 1fr; flex: 1; }
+.shell.collapsed .sidebar .area-switch, .nav-item.only-collapsed { display: none; }
+.shell.collapsed .nav-item.only-collapsed { display: flex; }
+/* Identidade da conta no Workspace: marca neutra (as cores de marca são de cada clínica). */
+.clinic-mark.workspace-mark { background: var(--neutral-surface-alt); color: var(--text-default); border: 1px solid var(--neutral-border); }
+
 .main { display: flex; flex-direction: column; min-width: 0; background: var(--neutral-bg); }
 .topbar {
   height: 64px; display: flex; align-items: center; gap: var(--sp-3);
@@ -162,6 +172,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .shell.collapsed .clinic-id { justify-content: flex-start; }
   .shell.collapsed .sidebar .user { display: flex; }
   .collapse-btn { display: none !important; }
+  .shell.collapsed .sidebar .area-switch { display: flex; }
+  .shell.collapsed .nav-item.only-collapsed { display: none; }
   .drawer-backdrop { display: block; position: fixed; inset: 0; z-index: calc(var(--z-drawer) - 1); background: var(--scrim); border: 0; }
   .menu-btn { display: inline-grid; }
   .topbar { padding: 0 var(--sp-3); height: 56px; }
@@ -246,6 +258,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .popover .product-mark { padding: 8px 10px 4px; }
 
 @media (max-width: 1199px) {
+  .topnav .area-switch { display: none; }
   .topnav-inner { padding: 0 var(--sp-5); gap: var(--sp-3); }
   .topnav-brand { max-width: 190px; padding-right: var(--sp-3); }
   .topnav-brand-text span, .topnav-search, .account-name { display: none; }
@@ -259,6 +272,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 @media (min-width: 768px) {
   .shell.menu-top .sidebar, .shell.menu-top .topbar { display: none; }
+  /* Workspace sem aviso de teste (conta ativa): a barra do menu lateral não tem o que mostrar. */
+  .topbar.empty { display: none; }
 }
 @media (max-width: 767px) {
   .topnav { display: none; }

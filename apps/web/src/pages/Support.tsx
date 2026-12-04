@@ -44,7 +44,7 @@ function categoryText(t: Pick<Ticket, 'category' | 'categoryOther'>) {
 /**
  * Suporte: canal oficial do Fichaclin.
  * - Chamados: abrir, acompanhar, comentar e encerrar.
- * - Acesso do suporte ao ambiente (REQ-30): só o(a) proprietário(a) autoriza, sempre com prazo; tudo vai para a auditoria.
+ * - Acesso do suporte ao ambiente (REQ-30): só um Master da conta autoriza, sempre com prazo; tudo vai para a auditoria.
  * - Canal do encarregado de dados (REQ-10).
  */
 export function SupportPage() {

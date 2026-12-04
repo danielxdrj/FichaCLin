@@ -1,0 +1,307 @@
+import pg from 'pg';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildApp } from '../src/server.js';
+import { closePool } from '../src/db/pool.js';
+import { effectivePermissions } from '../src/domain/permissions.js';
+import { harness, OWNER_URL, type Session } from './helpers.js';
+
+/** Workspace do Master: gestão da conta separada do atendimento; acesso por clínica e por área. */
+let app: FastifyInstance;
+let owner: pg.Client;
+let clinicA: string;
+let clinicB: string;
+let accountA: string;
+const h = harness(() => app, () => owner);
+const PASSWORD = 'senha-teste-123';
+
+beforeAll(async () => {
+  app = await buildApp();
+  owner = new pg.Client({ connectionString: OWNER_URL });
+  await owner.connect();
+  const c = (await owner.query("SELECT id, name, account_id FROM clinics WHERE name IN ('Clínica Sorriso Prado', 'Odonto Centro Vila Nova')")).rows;
+  clinicA = c.find((r) => r.name.startsWith('Clínica'))!.id;
+  clinicB = c.find((r) => r.name.startsWith('Odonto'))!.id;
+  accountA = c.find((r) => r.name.startsWith('Clínica'))!.account_id;
+});
+
+afterAll(async () => {
+  await app.close();
+  await owner.end();
+  await closePool();
+});
+
+const cookieOf = (r: { headers: Record<string, unknown> }) => String(r.headers['set-cookie']).split(';')[0];
+const userId = async (email: string) => (await owner.query('SELECT id FROM users WHERE email = $1', [email])).rows[0].id as string;
+
+/** Contrata uma conta sem informar CRO: a pessoa é só Master (não atende). */
+async function contractWithoutCro(email: string, clinicName: string) {
+  const r = await h.anon('POST', '/api/auth/signup', { name: 'Gestora Fictícia', email, password: PASSWORD, clinicName, acceptTerms: true });
+  expect(r.status).toBe(201);
+  expect(r.body.attends).toBe(false);
+  const session = h.session(cookieOf(r));
+  const me = (await session.call('GET', '/api/auth/me')).body;
+  const accountId = me.masterOf[0].accountId as string;
+  const clinicId = (await session.call('GET', `/api/workspace/accounts/${accountId}`)).body.clinics[0].id as string;
+  return { session, accountId, clinicId, me };
+}
+
+/** Convida uma pessoa nova pelo workspace (cabeçalho da clínica) e cria a conta dela pelo link. */
+async function inviteViaWorkspace(master: Session, clinicId: string, p: { email: string; name: string; role: string; cro?: string }) {
+  const inv = await master.manage(clinicId, 'POST', '/api/invitations', { email: p.email, role: p.role, name: p.name, cro: p.cro });
+  expect(inv.status).toBe(201);
+  const token = String(inv.body.link).split('/convite#')[1];
+  const reg = await h.anon('POST', '/api/invitations/register', { token, name: p.name, cro: p.cro, password: PASSWORD, acceptTerms: true });
+  expect(reg.status).toBe(201);
+  return { session: h.session(cookieOf(reg)), userId: await userId(p.email) };
+}
+
+describe('Permissões: gestão vem de ser Master, atendimento vem da função', () => {
+  it('função dá só atendimento; Master soma a gestão e a exportação', () => {
+    expect(effectivePermissions('reception', null)).toEqual(['patients:read', 'patients:write']);
+    expect(effectivePermissions(null, null)).toEqual([]);
+    expect(effectivePermissions(null, null, true)).toEqual(['export', 'users:manage', 'clinic:manage', 'audit:read', 'support:manage']);
+    expect(effectivePermissions('reception', null, true)).toEqual([
+      'patients:read', 'patients:write', 'export', 'users:manage', 'clinic:manage', 'audit:read', 'support:manage',
+    ]);
+    // Permissão de gestão marcada à mão num vínculo é ignorada.
+    expect(effectivePermissions('dentist', ['clinical:read', 'users:manage'])).toEqual(['clinical:read']);
+  });
+});
+
+describe('Entrada: Master vai para o workspace; atendimento exige função', () => {
+  it('quem contrata sem CRO é só Master: administra pelo workspace e não entra no atendimento', async () => {
+    const { session, accountId, clinicId, me } = await contractWithoutCro('gestora@dev.fichaclin.test', 'Rede Gestora');
+    expect(me.current).toBeNull();
+    expect(me.clinics).toEqual([]);
+    expect(me.masterOf).toEqual([{ accountId, name: 'Rede Gestora', responsible: true }]);
+
+    // Não entra no atendimento sem função...
+    const enter = await session.call('POST', '/api/auth/select-clinic', { clinicId });
+    expect(enter.status).toBe(403);
+    expect(enter.body.code).toBe('NO_FUNCTION');
+    expect((await session.call('GET', '/api/patients')).status).toBe(409);
+
+    // ...mas administra a clínica pelo cabeçalho do workspace, sem dado de paciente.
+    expect((await session.manage(clinicId, 'GET', '/api/clinic')).status).toBe(200);
+    expect((await session.manage(clinicId, 'GET', '/api/users')).status).toBe(200);
+    expect((await session.manage(clinicId, 'GET', '/api/audit')).status).toBe(200);
+    expect((await session.manage(clinicId, 'GET', '/api/patients')).status).toBe(403);
+    expect((await session.manage(clinicId, 'POST', '/api/patients', { fullName: 'Paciente', birthDate: '1990-01-01', phone: '(11) 90000-0000' })).status).toBe(403);
+
+    // O Master define a própria função e aí entra no atendimento.
+    const uid = await userId('gestora@dev.fichaclin.test');
+    const self = await session.call('PUT', `/api/workspace/accounts/${accountId}/people/${uid}/clinics/${clinicId}`, { role: 'reception' });
+    expect(self.status).toBe(200);
+    expect((await session.call('POST', '/api/auth/select-clinic', { clinicId })).status).toBe(200);
+    const current = (await session.call('GET', '/api/auth/me')).body.current;
+    expect(current).toMatchObject({ role: 'reception', master: true, accountId });
+    expect(current.permissions).toEqual(['patients:read', 'patients:write', 'export', 'users:manage', 'clinic:manage', 'audit:read', 'support:manage']);
+    expect((await session.call('GET', '/api/patients')).status).toBe(200);
+    // Recepção sem dados clínicos, mesmo sendo Master.
+    const p = await session.call('POST', '/api/patients', { fullName: 'Paciente Fictício', birthDate: '1990-01-01', phone: '(11) 90000-0000' });
+    expect(p.status).toBe(201);
+    expect((await session.call('GET', `/api/patients/${p.body.id}/entries`)).status).toBe(403);
+  });
+
+  it('o cabeçalho do workspace só vale para o Master da conta daquela clínica', async () => {
+    const helena = await h.loginDev('helena', null);
+    const rafael = await h.loginDev('rafael', clinicA);
+    const camila = await h.loginDev('camila', clinicA);
+    expect((await helena.manage(clinicA, 'GET', '/api/users')).status).toBe(200);
+    expect((await helena.manage(clinicB, 'GET', '/api/users')).status).toBe(200);
+    // Quem trabalha na clínica mas não é Master não usa o cabeçalho, nem para a própria clínica.
+    expect((await rafael.manage(clinicA, 'GET', '/api/users')).status).toBe(403);
+    expect((await camila.manage(clinicA, 'GET', '/api/clinic')).status).toBe(403);
+    // Master de outra conta não alcança as clínicas desta.
+    const outra = await contractWithoutCro('outra.gestora@dev.fichaclin.test', 'Outra Rede');
+    expect((await outra.session.manage(clinicA, 'GET', '/api/users')).status).toBe(403);
+    expect((await outra.session.manage(clinicA, 'GET', '/api/clinic')).status).toBe(403);
+    // Cabeçalho malformado ou de clínica inexistente.
+    expect((await helena.manage('nao-e-uuid', 'GET', '/api/users')).status).toBe(400);
+    expect((await helena.manage('00000000-0000-4000-8000-000000000000', 'GET', '/api/users')).status).toBe(403);
+    // Dentro do atendimento, quem não é Master não tem gestão.
+    expect((await rafael.call('GET', '/api/users')).status).toBe(403);
+    expect((await rafael.call('GET', '/api/audit')).status).toBe(403);
+  });
+
+  it('a conta só existe para os Masters dela', async () => {
+    const helena = await h.loginDev('helena', null);
+    const rafael = await h.loginDev('rafael', clinicA);
+    const overview = await helena.call('GET', `/api/workspace/accounts/${accountA}`);
+    expect(overview.status).toBe(200);
+    expect(overview.body.account).toMatchObject({ name: 'Clínica Sorriso Prado', plan: 'simples', billingStatus: 'trial', responsible: true, writable: true });
+    // A contagem de pessoas varia com os outros testes que convidam gente para esta clínica.
+    expect(overview.body.clinics).toEqual([expect.objectContaining({ id: clinicA, myRole: 'dentist', requireMfa: false })]);
+    expect(overview.body.clinics[0].activePeople).toBeGreaterThanOrEqual(3);
+    expect(overview.body.masters).toEqual([expect.objectContaining({ email: 'helena.prado@dev.fichaclin.test', responsible: true })]);
+    for (const url of [`/api/workspace/accounts/${accountA}`, `/api/workspace/accounts/${accountA}/people`]) {
+      expect((await rafael.call('GET', url)).status).toBe(404);
+      expect((await h.anon('GET', url)).status).toBe(401);
+    }
+    expect((await rafael.call('POST', `/api/workspace/accounts/${accountA}/clinics`, { name: 'Invasão' })).status).toBe(404);
+    expect((await rafael.call('POST', `/api/workspace/accounts/${accountA}/masters`, { userId: await userId('rafael.lima@dev.fichaclin.test') })).status).toBe(404);
+  });
+
+  it('clínica que exige 2FA exige também de quem a administra como Master', async () => {
+    const { clinicId } = await contractWithoutCro('gestora.2fa@dev.fichaclin.test', 'Rede 2FA');
+    await owner.query('UPDATE clinics SET require_mfa = true WHERE id = $1', [clinicId]);
+    const login = await h.anon('POST', '/api/auth/login', { email: 'gestora.2fa@dev.fichaclin.test', password: PASSWORD });
+    const me = (await h.session(cookieOf(login)).call('GET', '/api/auth/me')).body;
+    expect(me.mfa).toMatchObject({ required: true, verified: false });
+  });
+});
+
+describe('Clínicas da conta e acesso por clínica', () => {
+  let master: Session;
+  let accountId: string;
+  let clinic1: string;
+  let clinic2: string;
+  let ana: { session: Session; userId: string };
+
+  it('durante o teste a conta tem uma clínica; com assinatura ativa, o Master cria outras', async () => {
+    const c = await contractWithoutCro('rede@dev.fichaclin.test', 'Rede Unidade Centro');
+    master = c.session;
+    accountId = c.accountId;
+    clinic1 = c.clinicId;
+    const blocked = await master.call('POST', `/api/workspace/accounts/${accountId}/clinics`, { name: 'Unidade Norte' });
+    expect(blocked.status).toBe(402);
+    expect(blocked.body.code).toBe('SUBSCRIPTION_REQUIRED');
+
+    await owner.query("UPDATE accounts SET billing_status = 'active' WHERE id = $1", [accountId]);
+    const created = await master.call('POST', `/api/workspace/accounts/${accountId}/clinics`, { name: 'Unidade Norte' });
+    expect(created.status).toBe(201);
+    clinic2 = created.body.id;
+    const overview = (await master.call('GET', `/api/workspace/accounts/${accountId}`)).body;
+    expect(overview.clinics.map((x: any) => x.name)).toEqual(['Rede Unidade Centro', 'Unidade Norte']);
+    // A clínica nova nasce com modelo de anamnese e com o evento na própria trilha de auditoria.
+    expect((await owner.query('SELECT count(*)::int AS n FROM anamnesis_templates WHERE clinic_id = $1', [clinic2])).rows[0].n).toBe(1);
+    expect((await owner.query("SELECT count(*)::int AS n FROM audit_log WHERE clinic_id = $1 AND action = 'clinic.created'", [clinic2])).rows[0].n).toBe(1);
+  });
+
+  it('o Master libera outra clínica da conta, com função e áreas próprias, sem novo convite', async () => {
+    ana = await inviteViaWorkspace(master, clinic1, { email: 'ana.rede@dev.fichaclin.test', name: 'Ana Fictícia', role: 'reception' });
+    expect((await ana.session.call('GET', '/api/auth/me')).body.clinics.map((c: any) => c.id)).toEqual([clinic1]);
+    // Pessoa de fora da conta não pode ser vinculada direto (entra por convite).
+    const outsider = await userId('rafael.lima@dev.fichaclin.test');
+    expect((await master.call('PUT', `/api/workspace/accounts/${accountId}/people/${outsider}/clinics/${clinic2}`, { role: 'dentist' })).status).toBe(404);
+    // Clínica de outra conta não entra.
+    expect((await master.call('PUT', `/api/workspace/accounts/${accountId}/people/${ana.userId}/clinics/${clinicA}`, { role: 'reception' })).status).toBe(404);
+    // Dentista precisa de CRO.
+    expect((await master.call('PUT', `/api/workspace/accounts/${accountId}/people/${ana.userId}/clinics/${clinic2}`, { role: 'dentist' })).status).toBe(400);
+    // Permissão de gestão não é concedível.
+    expect((await master.call('PUT', `/api/workspace/accounts/${accountId}/people/${ana.userId}/clinics/${clinic2}`, { role: 'reception', permissions: ['users:manage'] })).status).toBe(400);
+
+    // Na clínica 2, a Ana é recepção com acesso de leitura ao prontuário (área a mais só ali).
+    const grant = await master.call('PUT', `/api/workspace/accounts/${accountId}/people/${ana.userId}/clinics/${clinic2}`, {
+      role: 'reception', permissions: ['patients:read', 'patients:write', 'clinical:read'],
+    });
+    expect(grant.status).toBe(200);
+    expect(grant.body.effectivePermissions).toEqual(['patients:read', 'patients:write', 'clinical:read']);
+    const me = (await ana.session.call('GET', '/api/auth/me')).body;
+    expect(me.clinics.map((c: any) => c.id).sort()).toEqual([clinic1, clinic2].sort());
+    expect((await ana.session.call('POST', '/api/auth/select-clinic', { clinicId: clinic2 })).status).toBe(200);
+    expect((await ana.session.call('GET', '/api/auth/me')).body.current.permissions).toEqual(['patients:read', 'patients:write', 'clinical:read']);
+    expect((await ana.session.call('POST', '/api/auth/select-clinic', { clinicId: clinic1 })).status).toBe(200);
+    expect((await ana.session.call('GET', '/api/auth/me')).body.current.permissions).toEqual(['patients:read', 'patients:write']);
+
+    // A visão do workspace mostra a pessoa com o acesso em cada clínica; a mudança fica na auditoria da clínica.
+    const people = (await master.call('GET', `/api/workspace/accounts/${accountId}/people`)).body;
+    const row = people.people.find((p: any) => p.userId === ana.userId);
+    expect(row).toMatchObject({ name: 'Ana Fictícia', master: false, responsible: false });
+    expect(row.access.map((a: any) => [a.clinicId, a.role, a.active, a.permissions]).sort()).toEqual([
+      [clinic1, 'reception', true, null],
+      [clinic2, 'reception', true, ['patients:read', 'patients:write', 'clinical:read']],
+    ].sort());
+    expect(people.people.find((p: any) => p.responsible)).toMatchObject({ email: 'rede@dev.fichaclin.test', master: true, access: [] });
+    const audit = (await owner.query("SELECT metadata FROM audit_log WHERE clinic_id = $1 AND action = 'membership.granted'", [clinic2])).rows;
+    expect(audit).toHaveLength(1);
+    expect(audit[0].metadata).toMatchObject({ before: null, via: 'workspace', after: { role: 'reception', active: true } });
+
+    // Lista igual ao padrão da função volta a ser "padrão".
+    const back = await master.call('PUT', `/api/workspace/accounts/${accountId}/people/${ana.userId}/clinics/${clinic2}`, {
+      role: 'reception', permissions: ['patients:write', 'patients:read'],
+    });
+    expect(back.status).toBe(200);
+    expect((await owner.query('SELECT permissions FROM memberships WHERE id = $1', [back.body.membershipId])).rows[0].permissions).toBeNull();
+  });
+
+  it('conta suspensa não amplia acesso, mas sempre permite tirar', async () => {
+    await owner.query("UPDATE accounts SET billing_status = 'suspended', suspension_reason = 'nonpayment' WHERE id = $1", [accountId]);
+    const url = `/api/workspace/accounts/${accountId}/people/${ana.userId}/clinics/${clinic2}`;
+    expect((await master.call('POST', `/api/workspace/accounts/${accountId}/clinics`, { name: 'Unidade Sul' })).status).toBe(402);
+    expect((await master.call('PUT', url, { role: 'reception', active: true })).status).toBe(402);
+    expect((await master.call('PUT', url, { role: 'reception', active: false })).status).toBe(200);
+    expect((await ana.session.call('GET', '/api/auth/me')).body.clinics.map((c: any) => c.id)).toEqual([clinic1]);
+    expect((await ana.session.call('POST', '/api/auth/select-clinic', { clinicId: clinic2 })).status).toBe(403);
+    await owner.query("UPDATE accounts SET billing_status = 'active', suspension_reason = NULL WHERE id = $1", [accountId]);
+  });
+
+  describe('Masters e responsável pela assinatura', () => {
+    let bia: { session: Session; userId: string };
+
+    it('qualquer Master torna Master quem já trabalha na conta; só o responsável tira', async () => {
+      bia = await inviteViaWorkspace(master, clinic1, { email: 'bia.rede@dev.fichaclin.test', name: 'Bia Fictícia', role: 'dentist', cro: 'CRO-SP 77777' });
+      const masters = `/api/workspace/accounts/${accountId}/masters`;
+      // Pessoa de fora da conta não vira Master; quem não é Master não promove ninguém.
+      expect((await master.call('POST', masters, { userId: await userId('rafael.lima@dev.fichaclin.test') })).status).toBe(404);
+      expect((await ana.session.call('POST', masters, { userId: ana.userId })).status).toBe(404);
+
+      expect((await master.call('POST', masters, { userId: ana.userId })).status).toBe(201);
+      expect((await master.call('POST', masters, { userId: ana.userId })).status).toBe(409);
+      expect((await ana.session.call('GET', '/api/auth/me')).body.masterOf).toEqual([{ accountId, name: 'Rede Unidade Centro', responsible: false }]);
+      // A Ana (Master comum) administra as clínicas e promove a Bia...
+      expect((await ana.session.manage(clinic2, 'GET', '/api/users')).status).toBe(200);
+      expect((await ana.session.call('POST', masters, { userId: bia.userId })).status).toBe(201);
+      // ...mas não tira a Bia nem o responsável.
+      expect((await ana.session.call('DELETE', `${masters}/${bia.userId}`)).status).toBe(403);
+      const responsavel = await userId('rede@dev.fichaclin.test');
+      const naoSai = await ana.session.call('DELETE', `${masters}/${responsavel}`);
+      expect(naoSai.status).toBe(403);
+      expect(naoSai.body.code).toBe('ACCOUNT_OWNER');
+      expect((await master.call('DELETE', `${masters}/${responsavel}`)).status).toBe(403);
+
+      // O responsável tira a Bia; ela perde a gestão na hora e continua atendendo.
+      expect((await master.call('DELETE', `${masters}/${bia.userId}`)).status).toBe(200);
+      expect((await bia.session.manage(clinic1, 'GET', '/api/users')).status).toBe(403);
+      expect((await bia.session.call('GET', `/api/workspace/accounts/${accountId}`)).status).toBe(404);
+      expect((await bia.session.call('GET', '/api/patients')).status).toBe(200);
+      // Cada Master pode sair por conta própria.
+      expect((await master.call('POST', masters, { userId: bia.userId })).status).toBe(201);
+      expect((await bia.session.call('DELETE', `${masters}/${bia.userId}`)).status).toBe(200);
+      expect((await bia.session.call('GET', '/api/auth/me')).body.masterOf).toEqual([]);
+
+      // Tudo isso está na auditoria das duas clínicas da conta, com a cadeia íntegra.
+      for (const c of [clinic1, clinic2]) {
+        const actions = (await owner.query("SELECT action FROM audit_log WHERE clinic_id = $1 AND action LIKE 'account.%' ORDER BY id", [c])).rows.map((r) => r.action);
+        expect(actions).toEqual(['account.master_added', 'account.master_added', 'account.master_removed', 'account.master_added', 'account.master_removed']);
+        expect((await owner.query('SELECT verify_audit_chain($1) AS b', [c])).rows[0].b).toBeNull();
+      }
+    });
+
+    it('o responsável transfere a assinatura para outro Master, confirmando com a senha', async () => {
+      const transfer = `/api/workspace/accounts/${accountId}/transfer`;
+      const responsavel = await userId('rede@dev.fichaclin.test');
+      // Só o responsável transfere; só para quem já é Master; só com a senha certa.
+      expect((await ana.session.call('POST', transfer, { userId: ana.userId, password: PASSWORD })).status).toBe(403);
+      expect((await master.call('POST', transfer, { userId: bia.userId, password: PASSWORD })).status).toBe(400);
+      expect((await master.call('POST', transfer, { userId: responsavel, password: PASSWORD })).status).toBe(400);
+      expect((await master.call('POST', transfer, { userId: ana.userId, password: 'senha-errada-000' })).status).toBe(401);
+      expect((await owner.query('SELECT owner_user_id FROM accounts WHERE id = $1', [accountId])).rows[0].owner_user_id).toBe(responsavel);
+
+      expect((await master.call('POST', transfer, { userId: ana.userId, password: PASSWORD })).status).toBe(200);
+      expect((await owner.query('SELECT owner_user_id FROM accounts WHERE id = $1', [accountId])).rows[0].owner_user_id).toBe(ana.userId);
+      expect((await ana.session.call('GET', '/api/auth/me')).body.masterOf[0].responsible).toBe(true);
+      expect((await master.call('GET', '/api/auth/me')).body.masterOf[0].responsible).toBe(false);
+      // O antigo responsável virou Master comum: agora pode ser tirado pela nova responsável, e ela não.
+      const masters = `/api/workspace/accounts/${accountId}/masters`;
+      expect((await master.call('DELETE', `${masters}/${ana.userId}`)).status).toBe(403);
+      expect((await ana.session.call('DELETE', `${masters}/${responsavel}`)).status).toBe(200);
+      expect((await master.call('GET', `/api/workspace/accounts/${accountId}`)).status).toBe(404);
+      const last = (await owner.query(
+        "SELECT metadata FROM audit_log WHERE clinic_id = $1 AND action = 'account.owner_transferred'", [clinic2])).rows;
+      expect(last).toHaveLength(1);
+      expect(last[0].metadata).toEqual({ fromUserId: responsavel, toUserId: ana.userId });
+    });
+  });
+});

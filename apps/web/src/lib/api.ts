@@ -13,8 +13,12 @@ function fallbackMessage(status: number): string {
   return 'Não foi possível concluir a operação.';
 }
 
-/** Cliente da API. O cabeçalho x-fichaclin é exigido pelo servidor em toda chamada (proteção CSRF). */
-export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+/**
+ * Cliente da API. O cabeçalho x-fichaclin é exigido pelo servidor em toda chamada (proteção CSRF).
+ * `clinic`: usado só pelo Workspace, para o Master administrar uma clínica da conta sem entrar nela
+ * (cabeçalho x-fichaclin-clinic; o servidor confere se a pessoa é Master da conta daquela clínica).
+ */
+export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; clinic?: string } = {}): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
@@ -22,6 +26,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
       credentials: 'same-origin',
       headers: {
         'x-fichaclin': '1',
+        ...(opts.clinic ? { 'x-fichaclin-clinic': opts.clinic } : {}),
         ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}),
       },
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
@@ -49,7 +54,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   return data as T;
 }
 
-export const post = <T = any>(path: string, body?: unknown) => api<T>(path, { method: 'POST', body: body ?? {} });
-export const put = <T = any>(path: string, body: unknown) => api<T>(path, { method: 'PUT', body });
+export const post = <T = any>(path: string, body?: unknown, clinic?: string) => api<T>(path, { method: 'POST', body: body ?? {}, clinic });
+export const put = <T = any>(path: string, body: unknown, clinic?: string) => api<T>(path, { method: 'PUT', body, clinic });
 export const patch = <T = any>(path: string, body: unknown) => api<T>(path, { method: 'PATCH', body });
 export const del = <T = any>(path: string) => api<T>(path, { method: 'DELETE' });

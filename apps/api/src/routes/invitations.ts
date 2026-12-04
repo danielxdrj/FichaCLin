@@ -8,6 +8,7 @@ import { withTenant } from '../db/tenant.js';
 import { auditFor, auth, guards, requireMfa, requirePermission, requireSession, requireTerms, requireWritable, tenant } from '../http/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../http/errors.js';
 import { sha256 } from '../domain/hash.js';
+import { ROLES, type Role } from '../domain/permissions.js';
 import { hashPassword, passwordProblems } from '../services/password.js';
 import { acceptCurrentLegal, assertLegalPublished } from '../services/legal.js';
 import { securityEvent, updateSession } from '../services/session.js';
@@ -17,17 +18,17 @@ import { emailSchema, passwordInput, startSession } from './auth.js';
 /**
  * Convites para a equipe (REQ-22; corrige o S1 da auditoria de 28/11/2026).
  *
- * - O dono gera um link de uso único (7 dias). Só o hash do token fica no banco.
+ * - O Master gera um link de uso único (7 dias). Só o hash do token fica no banco.
  * - O token vai no FRAGMENTO do link (/convite#<token>): o navegador não o envia ao servidor, então ele não
  *   aparece em log de proxy. A API recebe o token sempre no corpo de um POST.
  * - Quem ainda não tem conta cria a PRÓPRIA senha pelo link; quem já tem entra e aceita.
- *   O dono nunca define nem conhece a senha de outra pessoa, e ninguém é vinculado sem aceitar.
+ *   O Master nunca define nem conhece a senha de outra pessoa, e ninguém é vinculado sem aceitar.
  * - O convite é para um e-mail: só a conta com aquele e-mail pode aceitá-lo.
  * - Nenhuma resposta diz se o e-mail já tem conta (a tela oferece os dois caminhos).
  * - Se o consultório exige 2FA, a sessão de quem entra pelo convite passa a exigir 2FA na hora.
  */
 const INVITE_DAYS = 7;
-const roleEnum = z.enum(['owner', 'dentist', 'reception']);
+const roleEnum = z.enum(ROLES);
 const tokenBody = z.object({ token: z.string().min(20).max(200) });
 
 interface InvitationRow {
@@ -35,7 +36,7 @@ interface InvitationRow {
   clinic_id: string;
   clinic_name: string;
   email: string;
-  role: 'owner' | 'dentist' | 'reception';
+  role: Role;
   name: string | null;
   cro: string | null;
   expires_at: Date;

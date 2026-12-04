@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { post } from '../lib/api';
-import { initials, ROLE_LABEL } from '../lib/format';
+import { rememberArea } from '../lib/area';
+import { initials, roleLabel } from '../lib/format';
 import { useSession } from '../lib/session';
 import { BrandMark } from '../components/Icon';
 import { ErrorAlert, Loading, usePageTitle } from '../components/ui';
@@ -12,6 +14,7 @@ import { ErrorAlert, Loading, usePageTitle } from '../components/ui';
 export function ClinicPickerPage() {
   usePageTitle('Selecionar consultório');
   const { me, refresh } = useSession();
+  const navigate = useNavigate();
   const [error, setError] = useState<unknown>(null);
   const [choosing, setChoosing] = useState<string | null>(null);
   const auto = useRef(false);
@@ -48,13 +51,18 @@ export function ClinicPickerPage() {
       <div className="card">
         <div className="card-head">
           <div className="row"><BrandMark size={26} /><h2>Escolha o consultório</h2></div>
-          <button className="btn btn-sm btn-ghost" onClick={logout}>Sair</button>
+          <div className="row">
+            {Boolean(me?.masterOf.length) && (
+              <button className="btn btn-sm" onClick={() => { rememberArea('workspace'); navigate('/workspace'); }}>Workspace</button>
+            )}
+            <button className="btn btn-sm btn-ghost" onClick={logout}>Sair</button>
+          </div>
         </div>
         <div className="card-body stack">
           <p className="muted">Olá, {me?.user.name}. Em qual consultório você vai trabalhar agora?</p>
           {me?.clinics.length === 0 && (
             <div className="alert warning" role="note">
-              <span>Você ainda não faz parte de nenhum consultório. Peça ao proprietário(a) um link de convite.</span>
+              <span>Você ainda não faz parte de nenhum consultório. Peça um link de convite a quem administra a clínica.</span>
             </div>
           )}
           {me?.clinics.map((c) => (
@@ -62,7 +70,7 @@ export function ClinicPickerPage() {
               <div className="clinic-mark" aria-hidden="true">{initials(c.name)}</div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ fontWeight: 600 }}>{c.name}</span>
-                <div className="subtle">{ROLE_LABEL[c.role]}{c.city ? `, ${c.city}` : ''}</div>
+                <div className="subtle">{roleLabel(c.role)}{c.city ? `, ${c.city}` : ''}</div>
               </div>
               {choosing === c.id ? <span className="spinner" aria-label="Abrindo" /> :
                 c.billingStatus === 'suspended' ? <span className="status bad">Somente leitura</span> :

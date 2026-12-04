@@ -129,10 +129,11 @@ export async function seed(ownerUrl = ownerConfig.databaseUrl): Promise<'seeded'
     ).rows[0].id;
 
     const memberships: [string, string, string][] = [
-      [clinicA, users.helena, 'owner'],
+      // Helena é Master das duas contas (gestão) e também atende como dentista nas duas clínicas.
+      [clinicA, users.helena, 'dentist'],
       [clinicA, users.rafael, 'dentist'],
       [clinicA, users.camila, 'reception'],
-      [clinicB, users.helena, 'owner'],
+      [clinicB, users.helena, 'dentist'],
     ];
     for (const [c, u, r] of memberships) {
       await db.query('INSERT INTO memberships (clinic_id, user_id, role) VALUES ($1,$2,$3)', [c, u, r]);

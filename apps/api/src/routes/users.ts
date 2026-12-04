@@ -1,14 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { auditFor, auth, guards, requirePermission, requireWritable, tenant } from '../http/context.js';
-import { badRequest, forbidden, notFound } from '../http/errors.js';
-import { effectivePermissions, PERMISSIONS, ROLE_DEFAULTS, type Role } from '../domain/permissions.js';
+import { badRequest, notFound } from '../http/errors.js';
+import { effectivePermissions, GRANTABLE, ROLE_DEFAULTS, ROLES, type Role } from '../domain/permissions.js';
 
-const roleEnum = z.enum(['owner', 'dentist', 'reception']);
+const roleEnum = z.enum(ROLES);
 
 /**
- * 08 — Usuários e papéis (REQ-22).
- * Novas pessoas entram por convite (routes/invitations.ts): o dono não define senha de ninguém.
+ * 08 — Pessoas e funções de UM consultório (REQ-22). Quem administra é o Master da conta, pelo workspace
+ * (a visão de todas as clínicas da conta fica em routes/workspace.ts).
+ * Novas pessoas entram por convite (routes/invitations.ts): ninguém define a senha de outra pessoa.
  */
 export async function userRoutes(app: FastifyInstance) {
   app.get('/api/users', { preHandler: guards(requirePermission('users:manage')) }, async (req) =>
@@ -22,7 +23,7 @@ export async function userRoutes(app: FastifyInstance) {
       );
       return {
         users: rows.map((r) => ({ ...r, effectivePermissions: effectivePermissions(r.role, r.permissions) })),
-        catalog: { permissions: PERMISSIONS, roleDefaults: ROLE_DEFAULTS },
+        catalog: { permissions: GRANTABLE, roleDefaults: ROLE_DEFAULTS },
       };
     }),
   );
@@ -33,11 +34,10 @@ export async function userRoutes(app: FastifyInstance) {
     const body = z
       .object({
         role: roleEnum.optional(),
-        permissions: z.array(z.enum(PERMISSIONS)).max(PERMISSIONS.length).nullable().optional(),
+        permissions: z.array(z.enum(GRANTABLE as [string, ...string[]])).max(GRANTABLE.length).nullable().optional(),
         active: z.boolean().optional(),
       })
       .parse(req.body);
-    const a = auth(req);
     return tenant(req, async (db) => {
       // Só vínculos DESTE consultório (o RLS também permitiria enxergar o vínculo do próprio usuário em outro).
       const { rows } = await db.query<{ user_id: string; role: Role; permissions: string[] | null; active: boolean; cro: string | null }>(
@@ -48,9 +48,6 @@ export async function userRoutes(app: FastifyInstance) {
       );
       const before = rows[0];
       if (!before) throw notFound();
-      if (before.user_id === a.userId && ((body.role && body.role !== 'owner') || body.active === false)) {
-        throw forbidden('Você não pode remover o seu próprio acesso de proprietário(a)');
-      }
       if (body.role === 'dentist' && !before.cro) {
         throw badRequest('Para ser dentista, a pessoa precisa informar o CRO em Minha conta (REQ-19)');
       }

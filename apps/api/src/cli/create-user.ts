@@ -1,16 +1,18 @@
 /**
- * Cria (ou reaproveita) um usuário e o vincula a um consultório escolhido explicitamente.
+ * Cria (ou reaproveita) um usuário e o vincula a um consultório escolhido explicitamente: com uma função de
+ * atendimento (--role), como Master da conta daquele consultório (--master), ou as duas coisas.
  * A senha é digitada no terminal e nunca aparece na tela nem em argumentos de linha de comando.
  *
  * Uso:
  *   npm run user:create -- --email voce@exemplo.com --name "Seu Nome" --clinic <id-do-consultório>
- *                          [--cro "CRO-SP 12345"] [--role owner|dentist|reception] [--force]
+ *                          [--role dentist|reception] [--master] [--cro "CRO-SP 12345"] [--force]
  *   npm run user:create -- ... --all-clinics      (só ambiente LOCAL: vincula a todos os consultórios)
  *
  * Regras de segurança (REQ-22/REQ-30):
  *   - o consultório precisa ser informado; em produção, --all-clinics é recusado;
- *   - um vínculo existente só muda de papel ou é reativado com --force;
- *   - cada vínculo criado ou alterado fica na auditoria do consultório (ação membership.cli).
+ *   - um vínculo existente só muda de função ou é reativado com --force;
+ *   - cada vínculo criado ou alterado, e cada Master adicionado, fica na auditoria do consultório
+ *     (ações membership.cli e account.master_cli).
  *
  * 2FA: cada pessoa ativa o próprio autenticador em Configurações · Segurança (REQ-24).
  */
@@ -56,12 +58,14 @@ async function main() {
   const email = arg('email')?.trim().toLowerCase();
   const name = arg('name')?.trim();
   const cro = arg('cro')?.trim() ?? null;
-  const role = arg('role') ?? 'owner';
+  const role = arg('role') ?? null;
+  const master = flag('master');
   const clinicArg = arg('clinic');
   const allClinics = flag('all-clinics');
   const force = flag('force');
   if (!email || !name) throw new Error('Informe --email e --name.');
-  if (!['owner', 'dentist', 'reception'].includes(role)) throw new Error('--role deve ser owner, dentist ou reception.');
+  if (!role && !master) throw new Error('Informe --role dentist|reception (função de atendimento), --master (administra a conta), ou os dois.');
+  if (role && !['dentist', 'reception'].includes(role)) throw new Error('--role deve ser dentist ou reception. Para administrar a conta, use --master.');
   if (role === 'dentist' && !cro) throw new Error('Dentista precisa de --cro.');
   if (!clinicArg && !allClinics) throw new Error('Informe o consultório com --clinic <id> (ou --all-clinics no ambiente local).');
   if (allClinics && config.isProd) throw new Error('--all-clinics não é permitido em produção: informe --clinic <id>.');
@@ -70,8 +74,8 @@ async function main() {
   await db.connect();
   try {
     const clinics = allClinics
-      ? (await db.query<{ id: string; name: string }>('SELECT id, name FROM clinics ORDER BY name')).rows
-      : (await db.query<{ id: string; name: string }>('SELECT id, name FROM clinics WHERE id::text = $1', [clinicArg])).rows;
+      ? (await db.query<{ id: string; name: string; account_id: string }>('SELECT id, name, account_id FROM clinics ORDER BY name')).rows
+      : (await db.query<{ id: string; name: string; account_id: string }>('SELECT id, name, account_id FROM clinics WHERE id::text = $1', [clinicArg])).rows;
     if (!clinics.length) throw new Error('Consultório não encontrado.');
 
     let user = (await db.query<{ id: string }>('SELECT id FROM users WHERE email = $1', [email])).rows[0];
@@ -92,6 +96,30 @@ async function main() {
     }
 
     for (const c of clinics) {
+      if (master) {
+        await db.query('BEGIN');
+        try {
+          const added = await db.query(
+            `INSERT INTO account_masters (account_id, user_id)
+             SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM account_masters WHERE account_id = $1 AND user_id = $2 AND revoked_at IS NULL)`,
+            [c.account_id, user.id],
+          );
+          if (added.rowCount) {
+            // Sem usuário autor: a ação foi feita pela equipe de operação, fora do sistema.
+            await db.query(
+              `INSERT INTO audit_log (clinic_id, user_id, action, entity, entity_id, metadata)
+               VALUES ($1, NULL, 'account.master_cli', 'account', $2, $3)`,
+              [c.id, c.account_id, { via: 'cli', targetUserId: user.id }],
+            );
+          }
+          await db.query('COMMIT');
+          console.log(added.rowCount ? `  Master da conta de "${c.name}"` : `  "${c.name}": já é Master da conta.`);
+        } catch (err) {
+          await db.query('ROLLBACK');
+          throw err;
+        }
+      }
+      if (!role) continue;
       const current = (
         await db.query<{ id: string; role: string; active: boolean }>(
           'SELECT id, role, active FROM memberships WHERE clinic_id = $1 AND user_id = $2',
@@ -127,7 +155,7 @@ async function main() {
       }
       console.log(`  vinculado a "${c.name}" como ${role}`);
     }
-    if (role !== 'reception') console.log('Recomendado: ative a verificação em duas etapas em Configurações · Segurança.');
+    if (master || role === 'dentist') console.log('Recomendado: ative a verificação em duas etapas em Minha conta · Segurança.');
   } finally {
     await db.end();
   }

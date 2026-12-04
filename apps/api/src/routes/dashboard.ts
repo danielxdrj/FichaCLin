@@ -120,7 +120,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
              (c.phone IS NOT NULL OR c.email IS NOT NULL) AND coalesce(c.address->>'city', '') <> ''
                AND c.tech_lead_cro IS NOT NULL AS clinic,
              EXISTS (SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
-                      WHERE m.clinic_id = c.id AND m.active AND m.role IN ('owner', 'dentist') AND u.cro IS NOT NULL) AS professionals,
+                      WHERE m.clinic_id = c.id AND m.active AND m.role = 'dentist' AND u.cro IS NOT NULL) AS professionals,
              ((SELECT count(*) FROM memberships m WHERE m.clinic_id = c.id AND m.active) > 1
                OR EXISTS (SELECT 1 FROM clinic_invitations i WHERE i.revoked_at IS NULL)) AS team,
              EXISTS (SELECT 1 FROM patients) AS patient,

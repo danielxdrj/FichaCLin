@@ -1,0 +1,153 @@
+import { useCallback, useEffect, useState } from 'react';
+import { NavLink, Outlet, useNavigate, useOutletContext } from 'react-router-dom';
+import { api } from '../lib/api';
+import { useSession } from '../lib/session';
+import { lastAccount, rememberAccount } from '../lib/area';
+import { Icon } from './Icon';
+import { Shell } from './Shell';
+import { ErrorAlert, Skeleton } from './ui';
+
+export interface WorkspaceClinic {
+  id: string; name: string; city: string | null; requireMfa: boolean; createdAt: string;
+  activePeople: number; pendingInvitations: number;
+  /** Função de quem está vendo nesta clínica (null = administra, mas não atende nela). */
+  myRole: string | null;
+}
+export interface WorkspaceMaster { userId: string; name: string; email: string; mfaEnabled: boolean; since: string; responsible: boolean }
+export interface WorkspaceOverview {
+  account: {
+    id: string; name: string; plan: string | null; billingStatus: 'trial' | 'active' | 'suspended';
+    suspensionReason: 'trial_expired' | 'nonpayment' | 'manual' | null; trialEndsAt: string | null; trialDaysLeft: number | null;
+    /** Quem está vendo é o responsável pela assinatura. */
+    responsible: boolean;
+    /** Conta em teste vigente ou ativa: suspensa não cria nem amplia acessos. */
+    writable: boolean;
+  };
+  clinics: WorkspaceClinic[];
+  masters: WorkspaceMaster[];
+}
+export interface WorkspaceCtx { accountId: string; overview: WorkspaceOverview; reload: () => Promise<void> }
+
+/** Conta aberta no Workspace e a visão geral dela (já carregada pela estrutura). */
+export const useWorkspace = () => useOutletContext<WorkspaceCtx>();
+
+/**
+ * Workspace: a gestão da CONTA (quem contratou), fora de qualquer consultório. Só Masters chegam aqui; a API
+ * confere de novo em cada chamada. Quem administra mais de uma conta troca entre elas pelo menu.
+ */
+export function WorkspaceLayout() {
+  const { me } = useSession();
+  const navigate = useNavigate();
+  const accounts = me?.masterOf ?? [];
+  const [accountId, setAccountId] = useState(() => {
+    const saved = lastAccount();
+    return (
+      accounts.find((a) => a.accountId === saved)?.accountId ??
+      accounts.find((a) => a.accountId === me?.current?.accountId)?.accountId ??
+      accounts[0]?.accountId ?? ''
+    );
+  });
+  const [overview, setOverview] = useState<WorkspaceOverview | null>(null);
+  const [error, setError] = useState<unknown>(null);
+
+  const reload = useCallback(async () => {
+    if (!accountId) return;
+    try {
+      setOverview(await api<WorkspaceOverview>(`/workspace/accounts/${accountId}`));
+      setError(null);
+    } catch (err) {
+      setError(err);
+    }
+  }, [accountId]);
+  useEffect(() => {
+    setOverview(null);
+    reload();
+  }, [reload]);
+
+  // A pessoa deixou de ser Master da conta aberta (saiu ou foi tirada): passa para outra que ela administre.
+  const stillMaster = accounts.some((a) => a.accountId === accountId);
+  useEffect(() => {
+    if (!stillMaster && accounts[0]) setAccountId(accounts[0].accountId);
+  }, [stillMaster, accounts]);
+
+  const current = accounts.find((a) => a.accountId === accountId);
+  if (!me || !current) return null;
+
+  function openAccount(id: string) {
+    rememberAccount(id);
+    setAccountId(id);
+    navigate('/workspace');
+  }
+
+  const acc = overview?.account;
+  const suspended = acc?.billingStatus === 'suspended';
+  const trialEnded = suspended && acc?.suspensionReason === 'trial_expired';
+  const days = acc?.trialDaysLeft ?? null;
+  const trialEnding = acc?.billingStatus === 'trial' && days !== null && days <= 2;
+  const trialText = trialEnded ? 'Teste encerrado'
+    : days === null ? 'Teste grátis'
+    : days === 0 ? 'Teste termina hoje'
+    : `Teste grátis · ${days} ${days === 1 ? 'dia' : 'dias'}`;
+  const trialPill = acc && (acc.billingStatus === 'trial' || trialEnded) && (
+    <NavLink to="/workspace" className={`trial-pill${trialEnded ? ' ended' : trialEnding ? ' ending' : ''}`}>
+      <Icon name="clock" size={14} /> <span className="trial-text">{trialText}</span>
+    </NavLink>
+  );
+
+  return (
+    <Shell area="workspace"
+      brand={{
+        name: current.name, subtitle: 'Workspace', home: '/workspace',
+        mark: <div className="clinic-mark workspace-mark" aria-hidden="true"><Icon name="grid" size={18} /></div>,
+      }}
+      nav={[
+        { to: '/workspace', icon: 'home', label: 'Visão geral', end: true },
+        { to: '/workspace/pessoas', icon: 'users', label: 'Usuários e acessos' },
+        { to: '/workspace/masters', icon: 'key', label: 'Masters' },
+      ]}
+      personal={[
+        { to: '/workspace/conta', icon: 'user', label: 'Minha conta' },
+        { to: '/workspace/conta/aparencia', icon: 'palette', label: 'Aparência' },
+      ]}
+      actions={accounts.filter((a) => a.accountId !== accountId)
+        .map((a) => ({ icon: 'swap', label: `Abrir a conta ${a.name}`, onClick: () => openAccount(a.accountId) }))}
+      user={{
+        name: me.user.name, detail: me.user.email,
+        role: `${current.responsible ? 'Master responsável pela assinatura' : 'Master'} · ${current.name}`,
+      }}
+      pill={trialPill}
+      notices={<>
+        {trialEnded && (
+          <div className="notice-bar danger" role="alert">
+            <Icon name="lock" size={16} />
+            <span><strong>O período de teste terminou.</strong> Os dados continuam disponíveis para consulta e exportação; novos acessos ficam bloqueados.</span>
+          </div>
+        )}
+        {suspended && !trialEnded && (
+          <div className="notice-bar danger" role="alert">
+            <Icon name="lock" size={16} />
+            <span><strong>Conta suspensa por inadimplência.</strong> As clínicas ficam em somente leitura; tirar acessos continua possível.</span>
+          </div>
+        )}
+        {trialEnding && (
+          <div className="notice-bar warning" role="status">
+            <Icon name="clock" size={16} />
+            <span><strong>{days === 0 ? 'O teste grátis termina hoje.' : `Faltam ${days} ${days === 1 ? 'dia' : 'dias'} de teste grátis.`}</strong>{' '}
+              Depois disso, os dados ficam disponíveis só para consulta e exportação.</span>
+          </div>
+        )}
+        {!me.mfa.enabled && !suspended && (
+          <div className="notice-bar" role="note">
+            <Icon name="shield" size={16} />
+            <span>Você administra a conta inteira: proteja o seu acesso com a verificação em duas etapas.</span>
+            <span className="spacer" />
+            <NavLink to="/workspace/conta/seguranca">Ativar</NavLink>
+          </div>
+        )}
+      </>}>
+      {error ? <ErrorAlert error={error} />
+        : !overview || overview.account.id !== accountId ? <Skeleton lines={8} />
+        : <Outlet context={{ accountId, overview, reload } satisfies WorkspaceCtx} />}
+    </Shell>
+  );
+}
