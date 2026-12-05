@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useSession } from '../lib/session';
-import { firstClinicDeferred, lastAccount, rememberAccount } from '../lib/area';
+import { lastAccount, rememberAccount } from '../lib/area';
 import { Icon } from './Icon';
 import { Shell } from './Shell';
 import { ErrorAlert, Skeleton } from './ui';
@@ -35,6 +35,8 @@ export interface WorkspaceOverview {
     /** Clínicas incluídas no plano e valor mensal de cada adicional (null = sob consulta). */
     includedClinics: number;
     additionalClinicPriceCents: number | null;
+    /** Dados da clínica (a empresa) completos: CNPJ, contatos, endereço e responsável técnico. */
+    clinicComplete: boolean;
   };
   clinics: WorkspaceClinic[];
   masters: WorkspaceMaster[];
@@ -83,16 +85,12 @@ export function WorkspaceLayout() {
     if (!stillMaster && accounts[0]) setAccountId(accounts[0].accountId);
   }, [stillMaster, accounts]);
 
-  // Conta recém-contratada: a 1ª clínica nasceu só com o nome. Na primeira vez que o Workspace abre com o plano
-  // escolhido, leva o Master ao cadastro dela (uma vez por clínica; depois fica só o aviso).
+  // Conta antiga, criada antes do cadastro da clínica no plano: os dados da clínica ficam como aviso até completar.
   const { pathname } = useLocation();
-  const firstClinic = overview?.account.id === accountId ? overview.clinics[0] : undefined;
-  const firstIncomplete = Boolean(firstClinic && !firstClinic.profileComplete && overview?.account.writable);
-  useEffect(() => {
-    if (firstIncomplete && firstClinic && pathname === '/workspace' && !firstClinicDeferred(firstClinic.id)) {
-      navigate('/workspace/primeira-clinica', { replace: true });
-    }
-  }, [firstIncomplete, firstClinic, pathname, navigate]);
+  const loaded = overview?.account.id === accountId ? overview : null;
+  const clinicIncomplete = Boolean(loaded && loaded.clinics.length > 0 && !loaded.account.clinicComplete && loaded.account.writable);
+  // Conta nova: ainda sem unidade (a clínica é cadastrada ao escolher o plano).
+  const noUnit = Boolean(loaded && loaded.clinics.length === 0);
 
   const current = accounts.find((a) => a.accountId === accountId);
   if (!me || !current) return null;
@@ -154,9 +152,10 @@ export function WorkspaceLayout() {
           <div className="notice-bar warning" role="status">
             <Icon name="info" size={16} />
             <span><strong>Escolha o seu plano.</strong>{' '}
-              {acc?.responsible ? 'O teste grátis começa quando você escolher; até lá, nada é gravado nas unidades.'
-                : 'Quem responde pela assinatura escolhe o plano; até lá, nada é gravado nas unidades.'}</span>
-            {acc?.responsible && <><span className="spacer" /><NavLink to="/workspace/plano">Escolher o plano</NavLink></>}
+              {!acc?.responsible ? 'Quem responde pela assinatura escolhe o plano; até lá, nada é gravado nas unidades.'
+                : noUnit ? 'Teste grátis ou assine direto: em seguida, você cadastra a clínica.'
+                : 'O teste grátis começa quando você escolher; até lá, nada é gravado nas unidades.'}</span>
+            {acc?.responsible && pathname !== '/workspace/plano' && <><span className="spacer" /><NavLink to="/workspace/plano">Escolher o plano</NavLink></>}
           </div>
         )}
         {trialEnded && (
@@ -186,12 +185,12 @@ export function WorkspaceLayout() {
               Depois disso, os dados ficam disponíveis só para consulta e exportação.</span>
           </div>
         )}
-        {firstIncomplete && pathname !== '/workspace/primeira-clinica' && (
+        {clinicIncomplete && pathname !== '/workspace/clinica' && (
           <div className="notice-bar" role="note">
-            <Icon name="clipboard" size={16} />
-            <span><strong>Complete o cadastro de {firstClinic?.name}.</strong> Razão social, CNPJ, telefone e endereço aparecem nos documentos exportados.</span>
+            <Icon name="briefcase" size={16} />
+            <span><strong>Complete os dados da clínica.</strong> CNPJ, telefone, endereço e responsável técnico aparecem nos documentos exportados.</span>
             <span className="spacer" />
-            <NavLink to="/workspace/primeira-clinica">Completar</NavLink>
+            <NavLink to="/workspace/clinica">Completar</NavLink>
           </div>
         )}
         {!me.mfa.enabled && !suspended && (

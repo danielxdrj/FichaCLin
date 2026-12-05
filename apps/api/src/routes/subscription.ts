@@ -95,6 +95,8 @@ export async function subscriptionRoutes(app: FastifyInstance) {
         throw conflict('A conta está suspensa. Para regularizar, fale com o suporte.');
       }
       const clinics = await clinicIds(db, account.id);
+      // Conta nova (sem unidade): a assinatura vem depois do cadastro da clínica (POST .../onboarding).
+      if (clinics.length === 0) throw conflict('Cadastre a clínica antes de assinar.');
       await db.query('SELECT request_account_subscription($1, $2, $3)', [account.id, body.plan, TRIAL_DAYS]);
       await auditAccount(db, req, clinics, account.id, 'account.subscription_requested', { plan: body.plan });
       const owner = (await db.query<{ name: string; email: string }>('SELECT name, email::text AS email FROM users WHERE id = $1', [auth(req).userId])).rows[0];

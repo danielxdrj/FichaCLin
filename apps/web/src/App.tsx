@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useSession } from './lib/session';
-import { lastArea, rememberAccount } from './lib/area';
+import { lastArea, rememberAccount, rememberArea } from './lib/area';
 import { planFromSearch } from './lib/plans';
 import { Layout } from './components/Layout';
 import { WorkspaceLayout } from './components/WorkspaceLayout';
@@ -29,7 +29,8 @@ import { WorkspaceAccountPage } from './pages/workspace/Account';
 import { WorkspaceClinicPage, WorkspaceClinicsIndex } from './pages/workspace/Clinics';
 import { WorkspacePlanPage } from './pages/workspace/Plan';
 import { WorkspaceNewClinicPage } from './pages/workspace/NewClinic';
-import { WorkspaceFirstClinicPage } from './pages/workspace/FirstClinic';
+import { WorkspaceClinicOnboardingPage } from './pages/workspace/ClinicOnboarding';
+import { PreviewApp } from './pages/preview/Preview';
 import { WorkspaceClinicProfilePage } from './pages/workspace/ClinicProfile';
 
 /**
@@ -97,12 +98,16 @@ export function App() {
     );
   }
   const master = me.masterOf.length > 0;
-  // Quem já está dentro e chega em /cadastro (botão de plano do site, ou o fim do próprio cadastro sem plano)
-  // vai para o plano no Workspace: escolher, se a conta que a pessoa responde ainda não tem; ver, se já tem.
+  // Quem já está dentro e chega em /cadastro com um plano (botão do site, ou o fim do próprio cadastro com o plano
+  // escolhido) vai para os planos no Workspace. Sem plano, a conta nova abre o Sistema em modo visualização.
   if (master && pathname === '/cadastro') {
     const pending = me.masterOf.find((a) => a.responsible && a.planPending);
     if (pending) rememberAccount(pending.accountId);
-    if (pending || planFromSearch(search)) return <Navigate to={`/workspace/plano${search}`} replace />;
+    if (planFromSearch(search)) {
+      rememberArea('workspace');
+      return <Navigate to={`/workspace/plano${search}`} replace />;
+    }
+    if (pending) return <Navigate to="/" replace />;
   }
   if (master && (pathname === '/workspace' || pathname.startsWith('/workspace/'))) {
     // Vindo do Sistema, o Workspace abre na conta do consultório em que a pessoa estava (quem administra mais
@@ -114,9 +119,10 @@ export function App() {
         <Route path="/workspace" element={<WorkspaceLayout />}>
           <Route index element={<WorkspaceOverviewPage />} />
           <Route path="clinica" element={<WorkspaceClinicProfilePage />} />
+          <Route path="clinica/cadastro" element={<WorkspaceClinicOnboardingPage />} />
           <Route path="unidades" element={<WorkspaceClinicsIndex />} />
           <Route path="unidades/nova" element={<WorkspaceNewClinicPage />} />
-          <Route path="primeira-clinica" element={<WorkspaceFirstClinicPage />} />
+          <Route path="primeira-clinica" element={<Navigate to="/workspace/clinica" replace />} />
           <Route path="unidades/:clinicId/:tab?/:itemId?" element={<WorkspaceClinicPage />} />
           {/* Endereços antigos (antes de "clínicas" virarem "unidades"). */}
           <Route path="clinicas/*" element={<OldUnitPath />} />
@@ -130,6 +136,11 @@ export function App() {
     );
   }
   if (!me.current) {
+    // Conta recém-criada (sem plano) de quem ainda não atende em nenhuma unidade: o Sistema abre em MODO
+    // VISUALIZAÇÃO, com exemplos. Qualquer ação leva aos planos. É a entrada logo depois do cadastro.
+    if (master && me.clinics.length === 0 && me.masterOf.some((a) => a.responsible && a.planPending) && lastArea() !== 'workspace') {
+      return <PreviewApp />;
+    }
     // Master entra pelo Workspace; volta direto ao Sistema só se estava nele por último e atende em alguma clínica.
     if (master && lastArea() !== 'sistema') return <Navigate to="/workspace" replace />;
     // Master que escolheu o Sistema sem atender em nenhuma unidade: a página explica como definir a função.

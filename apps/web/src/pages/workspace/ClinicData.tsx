@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { formatDate, initials } from '../../lib/format';
-import { maskPhone } from '../../lib/mask';
+import { maskCep, maskCnpj, maskPhone } from '../../lib/mask';
 import { useClinicApi } from '../../lib/managed';
 import { useSession } from '../../lib/session';
 import { CLINIC_COLORS, clinicColorHex } from '../../lib/clinic-identity';
@@ -117,11 +117,14 @@ export function ClinicDataTab() {
  * Dados cadastrais: da CLÍNICA (a empresa, `kind="clinica"`) ou de uma UNIDADE (padrão). A unidade tem o CNPJ da
  * filial (opcional) e a base legal dos lembretes; a clínica, o CNPJ da empresa.
  */
-export function ClinicFields({ c, set, setAddr, autoFocus, kind = 'unidade' }: {
+export function ClinicFields({ c, set, setAddr, autoFocus, kind = 'unidade', required: req = false }: {
   c: any; set: (k: string, v: unknown) => void; setAddr: (k: string, v: string) => void; autoFocus?: boolean;
   kind?: 'clinica' | 'unidade';
+  /** Cadastro da clínica: CNPJ, contatos, endereço e responsável técnico passam a ser obrigatórios. */
+  required?: boolean;
 }) {
   const unit = kind === 'unidade';
+  const star = (label: string) => (req ? `${label} *` : label);
   return (
     <div className="form-grid">
       <Field className="col-6" label={unit ? 'Nome da unidade *' : 'Nome da clínica *'}
@@ -129,19 +132,20 @@ export function ClinicFields({ c, set, setAddr, autoFocus, kind = 'unidade' }: {
         <Input autoFocus={autoFocus} value={c.name ?? ''} onChange={(e) => set('name', e.target.value)} required />
       </Field>
       <Field className="col-6" label="Razão social"><Input value={c.legalName ?? ''} onChange={(e) => set('legalName', e.target.value)} /></Field>
-      <Field className="col-4" label={unit ? 'CNPJ da unidade' : 'CNPJ'} hint={unit ? 'Se a unidade for filial com CNPJ próprio.' : undefined}>
-        <Input value={c.cnpj ?? ''} onChange={(e) => set('cnpj', e.target.value)} />
+      <Field className="col-4" label={unit ? 'CNPJ da unidade' : star('CNPJ')} hint={unit ? 'Se a unidade for filial com CNPJ próprio.' : undefined}>
+        <Input value={c.cnpj ?? ''} inputMode="numeric" placeholder={req ? '00.000.000/0000-00' : undefined} onChange={(e) => set('cnpj', maskCnpj(e.target.value))} required={req} />
       </Field>
-      <Field className="col-4" label="Telefone"><Input value={c.phone ?? ''} inputMode="tel" onChange={(e) => set('phone', maskPhone(e.target.value))} /></Field>
-      <Field className="col-4" label="E-mail"><Input type="email" value={c.email ?? ''} onChange={(e) => set('email', e.target.value)} /></Field>
-      <Field className="col-8" label="Responsável técnico"><Input value={c.techLeadName ?? ''} onChange={(e) => set('techLeadName', e.target.value)} /></Field>
-      <Field className="col-4" label="CRO do responsável"><Input value={c.techLeadCro ?? ''} onChange={(e) => set('techLeadCro', e.target.value)} /></Field>
-      <Field className="col-3" label="CEP"><Input value={c.address?.cep ?? ''} onChange={(e) => setAddr('cep', e.target.value)} /></Field>
-      <Field className="col-6" label="Rua"><Input value={c.address?.street ?? ''} onChange={(e) => setAddr('street', e.target.value)} /></Field>
-      <Field className="col-3" label="Número"><Input value={c.address?.number ?? ''} onChange={(e) => setAddr('number', e.target.value)} /></Field>
-      <Field className="col-4" label="Bairro"><Input value={c.address?.district ?? ''} onChange={(e) => setAddr('district', e.target.value)} /></Field>
-      <Field className="col-6" label="Cidade"><Input value={c.address?.city ?? ''} onChange={(e) => setAddr('city', e.target.value)} /></Field>
-      <Field className="col-2" label="UF"><Input value={c.address?.state ?? ''} maxLength={2} onChange={(e) => setAddr('state', e.target.value.toUpperCase())} /></Field>
+      <Field className="col-4" label={star('Telefone')}><Input value={c.phone ?? ''} inputMode="tel" onChange={(e) => set('phone', maskPhone(e.target.value))} required={req} /></Field>
+      <Field className="col-4" label={star('E-mail')}><Input type="email" value={c.email ?? ''} onChange={(e) => set('email', e.target.value)} required={req} /></Field>
+      <Field className="col-8" label={star('Responsável técnico')}><Input value={c.techLeadName ?? ''} onChange={(e) => set('techLeadName', e.target.value)} required={req} /></Field>
+      <Field className="col-4" label={star('CRO do responsável')}><Input value={c.techLeadCro ?? ''} placeholder={req ? 'CRO-RJ 12345' : undefined} onChange={(e) => set('techLeadCro', e.target.value)} required={req} /></Field>
+      <Field className="col-3" label={star('CEP')}><Input value={c.address?.cep ?? ''} inputMode="numeric" onChange={(e) => setAddr('cep', maskCep(e.target.value))} required={req} /></Field>
+      <Field className="col-6" label={star('Rua')}><Input value={c.address?.street ?? ''} onChange={(e) => setAddr('street', e.target.value)} required={req} /></Field>
+      <Field className="col-3" label={star('Número')}><Input value={c.address?.number ?? ''} onChange={(e) => setAddr('number', e.target.value)} required={req} /></Field>
+      {req && <Field className="col-4" label="Complemento"><Input value={c.address?.complement ?? ''} onChange={(e) => setAddr('complement', e.target.value)} /></Field>}
+      <Field className="col-4" label={star('Bairro')}><Input value={c.address?.district ?? ''} onChange={(e) => setAddr('district', e.target.value)} required={req} /></Field>
+      <Field className={req ? 'col-3' : 'col-6'} label={star('Cidade')}><Input value={c.address?.city ?? ''} onChange={(e) => setAddr('city', e.target.value)} required={req} /></Field>
+      <Field className={req ? 'col-1' : 'col-2'} label={star('UF')}><Input value={c.address?.state ?? ''} maxLength={2} onChange={(e) => setAddr('state', e.target.value.toUpperCase())} required={req} /></Field>
       {unit && (
         <Field className="col-12" label="Base legal para lembretes de consulta"
           hint="Decisão da clínica (controlador). O Fichaclin apenas registra a escolha.">

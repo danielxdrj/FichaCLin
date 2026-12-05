@@ -59,6 +59,13 @@ export function WorkspaceOverviewPage() {
             <table className="table" aria-label="Unidades da clínica">
               <thead><tr><th>Unidade</th><th>Equipe</th><th>Você nesta unidade</th><th><span className="sr-only">Ações</span></th></tr></thead>
               <tbody>
+                {clinics.length === 0 && (
+                  <tr><td colSpan={4} className="subtle">
+                    Nenhuma unidade ainda. {planRequired && account.responsible
+                      ? <><Link to="/workspace/plano">Escolha o plano</Link> e cadastre a clínica: a primeira unidade nasce com os dados dela.</>
+                      : 'A primeira unidade nasce no cadastro da clínica.'}
+                  </td></tr>
+                )}
                 {clinics.map((c) => (
                   <tr key={c.id}>
                     <td>

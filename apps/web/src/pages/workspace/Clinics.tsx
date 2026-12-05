@@ -29,9 +29,15 @@ export function WorkspaceClinicsIndex() {
     <>
       <PageHead title="Unidades" />
       <div className="list-plain">
-        <EmptyState title="A clínica ainda não tem unidade" action={<Link className="btn btn-primary" to="/workspace/unidades/nova">Cadastrar unidade</Link>}>
-          Cadastre a primeira unidade da clínica com os dados dela.
-        </EmptyState>
+        {overview.account.suspensionReason === 'plan_required' ? (
+          <EmptyState title="A clínica ainda não foi cadastrada" action={<Link className="btn btn-primary" to="/workspace/plano">Escolher o plano</Link>}>
+            Escolha o plano (teste grátis ou assinatura). Em seguida você cadastra a clínica, e a primeira unidade nasce com os dados dela.
+          </EmptyState>
+        ) : (
+          <EmptyState title="A clínica ainda não tem unidade" action={<Link className="btn btn-primary" to="/workspace/unidades/nova">Cadastrar unidade</Link>}>
+            Cadastre a primeira unidade da clínica com os dados dela.
+          </EmptyState>
+        )}
       </div>
     </>
   );

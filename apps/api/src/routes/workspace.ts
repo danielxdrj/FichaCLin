@@ -18,6 +18,7 @@ import { securityEvent } from '../services/session.js';
 import { rateLimit, RULES } from '../services/rate-limit.js';
 import { lockedError, passwordInput, registerFailure } from './auth.js';
 import { clinicSchema } from './clinic.js';
+import { formatCnpj, isValidCnpj, onlyDigits } from '../domain/cnpj.js';
 
 /**
  * Workspace do Master: a gestão da CONTA, fora de qualquer consultório.
@@ -204,8 +205,9 @@ export async function workspaceRoutes(app: FastifyInstance) {
       ).rows;
       const clinicComplete = (
         await db.query<{ ok: boolean }>(
-          `SELECT (coalesce(btrim(legal_name), '') <> '' AND coalesce(btrim(cnpj), '') <> ''
-                   AND coalesce(btrim(phone), '') <> '' AND coalesce(btrim(address->>'city'), '') <> '') AS ok
+          // Os mesmos dados que o cadastro da clínica exige (a razão social é opcional).
+          `SELECT (coalesce(btrim(cnpj), '') <> '' AND coalesce(btrim(phone), '') <> '' AND coalesce(btrim(email), '') <> ''
+                   AND coalesce(btrim(tech_lead_cro), '') <> '' AND coalesce(btrim(address->>'city'), '') <> '') AS ok
              FROM accounts WHERE id = $1`,
           [account.id],
         )
@@ -527,6 +529,82 @@ export async function workspaceRoutes(app: FastifyInstance) {
     },
   );
 
+  // Cadastro da clínica, logo depois de escolher o plano (conta nova, ainda sem unidade). Numa transação:
+  // grava os dados da clínica na conta, cria a 1ª unidade com os mesmos dados (e o modelo de anamnese), põe quem
+  // atende como dentista e, no modo "trial", inicia o teste grátis (uma vez por conta). No modo "subscribe" o plano
+  // fica para a assinatura (a conta continua parada até ela). Só o responsável pela assinatura.
+  app.post('/api/workspace/accounts/:accountId/onboarding', { preHandler: authed }, async (req, reply) => {
+    const required = (label: string, max: number) => z.string({ required_error: `Informe ${label}` }).trim().min(1, `Informe ${label}`).max(max);
+    const body = z.object({
+      plan: z.enum(PLANS, { errorMap: () => ({ message: 'Escolha o plano Simples ou o Max' }) }),
+      mode: z.enum(['trial', 'subscribe']),
+      attends: z.boolean().default(false),
+      unitName: z.string().trim().max(120).optional().nullable(),
+      clinic: z.object({
+        name: z.string().trim().min(2, 'Informe o nome da clínica').max(120),
+        legalName: z.string().trim().max(160).optional().nullable(),
+        cnpj: z.string().trim().refine(isValidCnpj, 'CNPJ inválido. Confira os 14 números.'),
+        phone: z.string().trim().refine((v) => onlyDigits(v).length >= 10, 'Informe o telefone com DDD'),
+        email: z.string().trim().toLowerCase().email('Informe um e-mail válido').max(254),
+        techLeadName: required('o responsável técnico', 120),
+        techLeadCro: required('o CRO do responsável técnico', 30),
+        address: z.object({
+          cep: z.string().trim().refine((v) => onlyDigits(v).length === 8, 'Informe o CEP (8 números)'),
+          street: required('a rua', 160),
+          number: required('o número', 20),
+          complement: z.string().trim().max(80).optional(),
+          district: required('o bairro', 100),
+          city: required('a cidade', 100),
+          state: z.string().trim().toUpperCase().length(2, 'Informe a UF (2 letras)'),
+        }),
+      }),
+    }).parse(req.body);
+    const c = { ...body.clinic, cnpj: formatCnpj(body.clinic.cnpj) };
+    const result = await inAccount(req, async (db, account) => {
+      if (!account.responsible) throw forbidden('Só quem responde pela assinatura cadastra a clínica.');
+      if ((await clinicIds(db, account.id)).length > 0) throw conflict('A clínica já está cadastrada. Para outra unidade, use Cadastrar unidade.');
+      if (isPlan(account.plan)) throw conflict('A conta já tem plano.');
+      const me = auth(req).userId;
+      const cro = (await db.query<{ cro: string | null }>('SELECT cro FROM users WHERE id = $1', [me])).rows[0]?.cro;
+      if (body.attends && !cro) throw badRequest('Para atender como dentista, informe o seu CRO em Minha conta.');
+
+      await db.query(
+        `UPDATE accounts SET name = $2, legal_name = $3, cnpj = $4, phone = $5, email = $6, address = $7,
+                tech_lead_name = $8, tech_lead_cro = $9 WHERE id = $1`,
+        [account.id, c.name, c.legalName || null, c.cnpj, c.phone, c.email, c.address, c.techLeadName, c.techLeadCro],
+      );
+      const clinicId = randomUUID();
+      await db.query("SELECT set_config('app.clinic_id', $1, true)", [clinicId]);
+      await db.query(
+        `INSERT INTO clinics (id, account_id, name, legal_name, cnpj, tech_lead_name, tech_lead_cro, phone, email, address)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [clinicId, account.id, body.unitName || c.name, c.legalName || null, c.cnpj, c.techLeadName, c.techLeadCro, c.phone, c.email, c.address],
+      );
+      await db.query(
+        'INSERT INTO anamnesis_templates (clinic_id, version, title, questions, created_by) VALUES ($1, 1, $2, $3, $4)',
+        [clinicId, DEFAULT_ANAMNESIS.title, JSON.stringify(DEFAULT_ANAMNESIS.questions), me],
+      );
+      if (body.attends) {
+        await db.query("INSERT INTO memberships (clinic_id, user_id, role) VALUES ($1, $2, 'dentist')", [clinicId, me]);
+      }
+      await audit(db, {
+        clinicId, userId: me, action: 'clinic.created', entity: 'clinic', entityId: clinicId,
+        metadata: { accountId: account.id, onboarding: true }, ip: req.ip,
+      });
+      let trialEndsAt: string | null = null;
+      if (body.mode === 'trial') {
+        const { rows } = await db.query<{ trial_ends_at: Date | null }>(
+          'SELECT choose_account_plan($1, $2, $3) AS trial_ends_at', [account.id, body.plan, TRIAL_DAYS],
+        );
+        trialEndsAt = rows[0].trial_ends_at ? new Date(rows[0].trial_ends_at).toISOString() : null;
+        await auditAccount(db, req, [clinicId], account.id, 'account.plan_chosen', { plan: body.plan, trialEndsAt });
+      }
+      return { clinicId, trialEndsAt };
+    });
+    reply.code(201);
+    return { ok: true, mode: body.mode, plan: body.plan, ...result };
+  });
+
   // Escolha do plano por quem se cadastrou sem escolher ("Escolha o seu plano"). Só o responsável pela assinatura,
   // e só enquanto a conta não tem plano: a escolha inicia o teste grátis, que vale uma vez por conta. Mudar de
   // plano depois é outro caminho (assinatura). O banco confere tudo de novo (choose_account_plan, migração 017).
@@ -539,6 +617,8 @@ export async function workspaceRoutes(app: FastifyInstance) {
         if (!account.responsible) throw forbidden('Só quem responde pela assinatura escolhe o plano da conta.');
         if (isPlan(account.plan)) throw conflict(`A conta já está no plano ${PLAN_LABEL[account.plan]}. Para mudar de plano, fale com o suporte.`);
         const clinics = await clinicIds(db, account.id);
+        // Conta nova (sem unidade): o teste começa no cadastro da clínica (POST .../onboarding).
+        if (clinics.length === 0) throw conflict('Cadastre a clínica antes de começar o teste grátis.');
         const { rows } = await db.query<{ trial_ends_at: Date | null }>(
           'SELECT choose_account_plan($1, $2, $3) AS trial_ends_at', [account.id, body.plan, TRIAL_DAYS],
         );
