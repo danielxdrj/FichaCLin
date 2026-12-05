@@ -606,6 +606,13 @@ a.trial-pill:hover { text-decoration: none; border-color: var(--neutral-border-s
 .perm-row { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--neutral-border); }
 .perm-row:last-child { border-bottom: 0; }
 .perm-row input { width: 16px; height: 16px; accent-color: var(--brand-primary); }
+/* Workspace · Usuários e acessos: as clínicas da conta que cada pessoa acessa (uma linha por clínica). */
+.clinic-access-list { display: flex; flex-direction: column; margin-top: 8px; border: 1px solid var(--neutral-border); border-radius: 10px; }
+.clinic-access-row { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--neutral-border); }
+.clinic-access-row:last-child { border-bottom: 0; }
+.clinic-access-row.selected { background: var(--neutral-surface-alt); }
+.clinic-access-row input { width: 16px; height: 16px; accent-color: var(--brand-primary); }
+.clinic-access-row label { display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
 .perm-source { font-size: var(--fs-xs); color: var(--text-subtle); }
 .perm-source.extra { color: var(--warning); }
 .perm-source.removed { color: var(--danger); }

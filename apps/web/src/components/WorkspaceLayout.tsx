@@ -125,8 +125,11 @@ export function WorkspaceLayout() {
         { to: '/workspace/conta', icon: 'user', label: 'Minha conta' },
         { to: '/workspace/conta/aparencia', icon: 'palette', label: 'Aparência' },
       ]}
-      actions={accounts.filter((a) => a.accountId !== accountId)
-        .map((a) => ({ icon: 'swap', label: `Abrir a conta ${a.name}`, onClick: () => openAccount(a.accountId) }))}
+      actions={accounts.length > 1
+        ? accounts.filter((a) => a.accountId !== accountId)
+          .map((a) => ({ icon: 'swap', label: `Abrir a conta ${a.name}`, onClick: () => openAccount(a.accountId) }))
+        // Com uma conta só não há o que trocar: o lugar vira o atalho para cadastrar mais uma clínica.
+        : acc?.writable ? [{ icon: 'plus', label: 'Cadastrar clínica', onClick: () => navigate('/workspace/clinicas/nova') }] : []}
       user={{
         name: me.user.name, detail: me.user.email,
         role: `${current.responsible ? 'Master responsável pela assinatura' : 'Master'} · ${current.name}`,

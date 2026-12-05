@@ -17,6 +17,7 @@ import { verifyPassword } from '../services/password.js';
 import { securityEvent } from '../services/session.js';
 import { rateLimit, RULES } from '../services/rate-limit.js';
 import { lockedError, passwordInput, registerFailure } from './auth.js';
+import { clinicSchema } from './clinic.js';
 
 /**
  * Workspace do Master: a gestão da CONTA, fora de qualquer consultório.
@@ -216,7 +217,8 @@ export async function workspaceRoutes(app: FastifyInstance) {
   // exigem assinatura ativa (no teste grátis a conta tem uma clínica), só quem responde pela assinatura cria, e
   // a pessoa confirma que viu o valor antes (`acceptExtraCost`). O proporcional do ciclo fica no histórico.
   app.post('/api/workspace/accounts/:accountId/clinics', { preHandler: authed }, async (req, reply) => {
-    const body = z.object({
+    // Cadastro completo: os mesmos dados de Clínicas › Dados (só o nome é obrigatório).
+    const body = clinicSchema.extend({
       name: z.string().trim().min(2, 'Informe o nome da clínica').max(120),
       acceptExtraCost: z.boolean().optional(),
     }).parse(req.body);
@@ -237,7 +239,14 @@ export async function workspaceRoutes(app: FastifyInstance) {
       }
       const clinicId = randomUUID();
       await db.query("SELECT set_config('app.clinic_id', $1, true)", [clinicId]);
-      await db.query('INSERT INTO clinics (id, account_id, name) VALUES ($1, $2, $3)', [clinicId, account.id, body.name]);
+      await db.query(
+        `INSERT INTO clinics (id, account_id, name, legal_name, cnpj, tech_lead_name, tech_lead_cro, phone, email, address, reminder_legal_basis)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [
+          clinicId, account.id, body.name, body.legalName || null, body.cnpj || null, body.techLeadName || null,
+          body.techLeadCro || null, body.phone || null, body.email || null, body.address, body.reminderLegalBasis ?? null,
+        ],
+      );
       await db.query(
         'INSERT INTO anamnesis_templates (clinic_id, version, title, questions, created_by) VALUES ($1, 1, $2, $3, $4)',
         [clinicId, DEFAULT_ANAMNESIS.title, JSON.stringify(DEFAULT_ANAMNESIS.questions), auth(req).userId],
