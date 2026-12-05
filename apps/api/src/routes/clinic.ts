@@ -10,7 +10,8 @@ import { rateLimit, RULES } from '../services/rate-limit.js';
 
 const opt = (max: number) => z.string().trim().max(max).nullable().optional();
 
-const clinicSchema = z.object({
+/** Dados cadastrais da clínica (controlador e responsável técnico). Também usados ao cadastrar uma clínica nova no Workspace. */
+export const clinicSchema = z.object({
   name: z.string().trim().min(2).max(120),
   legalName: opt(160), // REQ-31
   cnpj: opt(20),

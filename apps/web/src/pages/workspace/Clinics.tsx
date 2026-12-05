@@ -9,6 +9,7 @@ import { SupportPage } from '../Support';
 import { ClinicDataTab } from './ClinicData';
 import { ClinicAutomationsTab } from './ClinicAutomations';
 import { ClinicAuditTab } from './ClinicAudit';
+import { useClinicCreation } from './NewClinic';
 
 const TABS = [
   { key: 'dados', label: 'Dados e identidade' },
@@ -28,8 +29,8 @@ export function WorkspaceClinicsIndex() {
     <>
       <PageHead title="Clínicas" />
       <div className="list-plain">
-        <EmptyState title="A conta ainda não tem clínica" action={<Link className="btn btn-primary" to="/workspace">Ir para a Visão geral</Link>}>
-          Crie a primeira clínica na Visão geral.
+        <EmptyState title="A conta ainda não tem clínica" action={<Link className="btn btn-primary" to="/workspace/clinicas/nova">Cadastrar clínica</Link>}>
+          Cadastre a primeira clínica da conta com os dados dela.
         </EmptyState>
       </div>
     </>
@@ -44,6 +45,7 @@ export function WorkspaceClinicPage() {
   const { clinicId, tab = 'dados' } = useParams();
   const { overview } = useWorkspace();
   const navigate = useNavigate();
+  const { allowed: canAddClinic } = useClinicCreation();
   const clinic = overview.clinics.find((c) => c.id === clinicId);
   if (!clinic) return <Navigate to="/workspace/clinicas" replace />;
   const current = TABS.some((t) => t.key === tab) ? tab : 'dados';
@@ -55,12 +57,15 @@ export function WorkspaceClinicPage() {
         crumb={<><Link to="/workspace">Visão geral</Link> <span aria-hidden="true">/</span> Clínicas</>}
         title={clinic.name}
         subtitle="A gestão desta clínica. O atendimento (pacientes, agenda e prontuário) fica no Sistema."
-        actions={overview.clinics.length > 1 && (
-          <div style={{ width: 260 }}>
-            <Select aria-label="Clínica da conta" value={clinic.id} onChange={(e) => navigate(path(e.target.value, current))}
-              options={overview.clinics.map((c) => [c.id, c.name] as [string, string])} />
-          </div>
-        )}
+        actions={<>
+          {overview.clinics.length > 1 && (
+            <div style={{ width: 260 }}>
+              <Select aria-label="Clínica da conta" value={clinic.id} onChange={(e) => navigate(path(e.target.value, current))}
+                options={overview.clinics.map((c) => [c.id, c.name] as [string, string])} />
+            </div>
+          )}
+          {canAddClinic && <Link className="btn" to="/workspace/clinicas/nova">Cadastrar clínica</Link>}
+        </>}
       />
       <nav className="tabs" aria-label="Seções da clínica">
         {TABS.map((t) => (

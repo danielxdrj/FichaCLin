@@ -220,9 +220,22 @@ describe('Clínicas da conta e acesso por clínica', () => {
     expect(blocked.body.code).toBe('SUBSCRIPTION_REQUIRED');
 
     await owner.query("UPDATE accounts SET billing_status = 'active' WHERE id = $1", [accountId]);
-    const created = await master.call('POST', `/api/workspace/accounts/${accountId}/clinics`, { name: 'Unidade Norte', acceptExtraCost: true });
+    const created = await master.call('POST', `/api/workspace/accounts/${accountId}/clinics`, {
+      name: 'Unidade Norte', acceptExtraCost: true,
+      legalName: 'Rede Fictícia Odontologia Ltda', cnpj: '00.000.000/0001-00', phone: '(21) 99999-0000', email: 'norte@dev.fichaclin.test',
+      techLeadName: 'Dra. Fictícia', techLeadCro: 'CRO-RJ 00000', address: { city: 'Nova Iguaçu', state: 'RJ' },
+      reminderLegalBasis: 'tutela_saude',
+    });
     expect(created.status).toBe(201);
     clinic2 = created.body.id;
+    // O cadastro completo já fica gravado: não é preciso completar depois em Clínicas › Dados.
+    const saved = (await owner.query(
+      'SELECT legal_name, cnpj, phone, email, tech_lead_name, tech_lead_cro, address, reminder_legal_basis FROM clinics WHERE id = $1', [clinic2],
+    )).rows[0];
+    expect(saved).toMatchObject({
+      legal_name: 'Rede Fictícia Odontologia Ltda', cnpj: '00.000.000/0001-00', phone: '(21) 99999-0000', email: 'norte@dev.fichaclin.test',
+      tech_lead_name: 'Dra. Fictícia', tech_lead_cro: 'CRO-RJ 00000', address: { city: 'Nova Iguaçu', state: 'RJ' }, reminder_legal_basis: 'tutela_saude',
+    });
     const overview = (await master.call('GET', `/api/workspace/accounts/${accountId}`)).body;
     expect(overview.clinics.map((x: any) => x.name)).toEqual(['Rede Unidade Centro', 'Unidade Norte']);
     // A clínica nova nasce com modelo de anamnese e com o evento na própria trilha de auditoria.

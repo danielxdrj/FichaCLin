@@ -68,26 +68,7 @@ export function ClinicDataTab() {
         <Card title="Dados da clínica">
           {!editable && <p className="subtle" style={{ marginBottom: 12 }}>A conta está em somente leitura: os dados não podem ser alterados agora.</p>}
           <fieldset disabled={!editable} style={{ border: 0, padding: 0, margin: 0 }}>
-            <div className="form-grid">
-              <Field className="col-6" label="Nome fantasia *" hint="Aparece no menu e nos documentos exportados."><Input value={c.name ?? ''} onChange={(e) => set('name', e.target.value)} required /></Field>
-              <Field className="col-6" label="Razão social"><Input value={c.legalName ?? ''} onChange={(e) => set('legalName', e.target.value)} /></Field>
-              <Field className="col-4" label="CNPJ"><Input value={c.cnpj ?? ''} onChange={(e) => set('cnpj', e.target.value)} /></Field>
-              <Field className="col-4" label="Telefone"><Input value={c.phone ?? ''} inputMode="tel" onChange={(e) => set('phone', maskPhone(e.target.value))} /></Field>
-              <Field className="col-4" label="E-mail"><Input type="email" value={c.email ?? ''} onChange={(e) => set('email', e.target.value)} /></Field>
-              <Field className="col-8" label="Responsável técnico"><Input value={c.techLeadName ?? ''} onChange={(e) => set('techLeadName', e.target.value)} /></Field>
-              <Field className="col-4" label="CRO do responsável"><Input value={c.techLeadCro ?? ''} onChange={(e) => set('techLeadCro', e.target.value)} /></Field>
-              <Field className="col-3" label="CEP"><Input value={c.address?.cep ?? ''} onChange={(e) => setAddr('cep', e.target.value)} /></Field>
-              <Field className="col-6" label="Rua"><Input value={c.address?.street ?? ''} onChange={(e) => setAddr('street', e.target.value)} /></Field>
-              <Field className="col-3" label="Número"><Input value={c.address?.number ?? ''} onChange={(e) => setAddr('number', e.target.value)} /></Field>
-              <Field className="col-4" label="Bairro"><Input value={c.address?.district ?? ''} onChange={(e) => setAddr('district', e.target.value)} /></Field>
-              <Field className="col-6" label="Cidade"><Input value={c.address?.city ?? ''} onChange={(e) => setAddr('city', e.target.value)} /></Field>
-              <Field className="col-2" label="UF"><Input value={c.address?.state ?? ''} maxLength={2} onChange={(e) => setAddr('state', e.target.value.toUpperCase())} /></Field>
-              <Field className="col-12" label="Base legal para lembretes de consulta"
-                hint="Decisão da clínica (controlador). O Fichaclin apenas registra a escolha.">
-                <Select value={c.reminderLegalBasis ?? ''} onChange={(e) => set('reminderLegalBasis', e.target.value || null)}
-                  options={[['', 'Não definido'], ['tutela_saude', 'Tutela da saúde (parte do atendimento)'], ['consentimento', 'Consentimento do paciente']]} />
-              </Field>
-            </div>
+            <ClinicFields c={c} set={set} setAddr={setAddr} />
           </fieldset>
           {editable && (
             <div className="row" style={{ marginTop: 16, justifyContent: 'flex-end' }}>
@@ -129,6 +110,34 @@ export function ClinicDataTab() {
         </Modal>
       )}
     </form>
+  );
+}
+
+/** Dados cadastrais de uma clínica (controlador e responsável técnico): os mesmos no cadastro e na edição. */
+export function ClinicFields({ c, set, setAddr, autoFocus }: {
+  c: any; set: (k: string, v: unknown) => void; setAddr: (k: string, v: string) => void; autoFocus?: boolean;
+}) {
+  return (
+    <div className="form-grid">
+      <Field className="col-6" label="Nome fantasia *" hint="Aparece no menu e nos documentos exportados."><Input autoFocus={autoFocus} value={c.name ?? ''} onChange={(e) => set('name', e.target.value)} required /></Field>
+      <Field className="col-6" label="Razão social"><Input value={c.legalName ?? ''} onChange={(e) => set('legalName', e.target.value)} /></Field>
+      <Field className="col-4" label="CNPJ"><Input value={c.cnpj ?? ''} onChange={(e) => set('cnpj', e.target.value)} /></Field>
+      <Field className="col-4" label="Telefone"><Input value={c.phone ?? ''} inputMode="tel" onChange={(e) => set('phone', maskPhone(e.target.value))} /></Field>
+      <Field className="col-4" label="E-mail"><Input type="email" value={c.email ?? ''} onChange={(e) => set('email', e.target.value)} /></Field>
+      <Field className="col-8" label="Responsável técnico"><Input value={c.techLeadName ?? ''} onChange={(e) => set('techLeadName', e.target.value)} /></Field>
+      <Field className="col-4" label="CRO do responsável"><Input value={c.techLeadCro ?? ''} onChange={(e) => set('techLeadCro', e.target.value)} /></Field>
+      <Field className="col-3" label="CEP"><Input value={c.address?.cep ?? ''} onChange={(e) => setAddr('cep', e.target.value)} /></Field>
+      <Field className="col-6" label="Rua"><Input value={c.address?.street ?? ''} onChange={(e) => setAddr('street', e.target.value)} /></Field>
+      <Field className="col-3" label="Número"><Input value={c.address?.number ?? ''} onChange={(e) => setAddr('number', e.target.value)} /></Field>
+      <Field className="col-4" label="Bairro"><Input value={c.address?.district ?? ''} onChange={(e) => setAddr('district', e.target.value)} /></Field>
+      <Field className="col-6" label="Cidade"><Input value={c.address?.city ?? ''} onChange={(e) => setAddr('city', e.target.value)} /></Field>
+      <Field className="col-2" label="UF"><Input value={c.address?.state ?? ''} maxLength={2} onChange={(e) => setAddr('state', e.target.value.toUpperCase())} /></Field>
+      <Field className="col-12" label="Base legal para lembretes de consulta"
+        hint="Decisão da clínica (controlador). O Fichaclin apenas registra a escolha.">
+        <Select value={c.reminderLegalBasis ?? ''} onChange={(e) => set('reminderLegalBasis', e.target.value || null)}
+          options={[['', 'Não definido'], ['tutela_saude', 'Tutela da saúde (parte do atendimento)'], ['consentimento', 'Consentimento do paciente']]} />
+      </Field>
+    </div>
   );
 }
 

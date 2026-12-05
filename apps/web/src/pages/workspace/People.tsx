@@ -71,7 +71,10 @@ export function WorkspacePeoplePage() {
     [data, filter],
   );
   const selected = data?.people.find((p) => p.userId === params.get('pessoa')) ?? visible[0] ?? null;
-  const clinicId = data?.clinics.find((c) => c.id === params.get('clinica'))?.id ?? data?.clinics[0]?.id ?? '';
+  // Sem clínica escolhida, a ficha abre na primeira clínica em que a pessoa já trabalha.
+  const clinicId = data?.clinics.find((c) => c.id === params.get('clinica'))?.id
+    ?? data?.clinics.find((c) => selected?.access.some((a) => a.clinicId === c.id && a.active))?.id
+    ?? data?.clinics[0]?.id ?? '';
   const clinicName = (id: string) => data?.clinics.find((c) => c.id === id)?.name ?? 'Clínica';
   const several = (data?.clinics.length ?? 0) > 1;
 
@@ -195,7 +198,7 @@ export function WorkspacePeoplePage() {
               {selected && (
                 <PersonDetail key={selected.userId} person={selected} data={data} clinicId={clinicId} isSelf={selected.userId === me?.user.id}
                   writable={writable} busy={busy} onClinic={(id) => select('clinica', id)}
-                  onSave={(body, done) => save(selected, clinicId, body, done)} onConfirm={setConfirm} />
+                  onSave={(body, done, target) => save(selected, target ?? clinicId, body, done)} onConfirm={setConfirm} />
               )}
             </div>
           </div>
@@ -217,7 +220,7 @@ export function WorkspacePeoplePage() {
 /** Acesso de uma pessoa a uma clínica da conta: liga/desliga, função e áreas. */
 function PersonDetail({ person, data, clinicId, isSelf, writable, busy, onClinic, onSave, onConfirm }: {
   person: Person; data: PeopleData; clinicId: string; isSelf: boolean; writable: boolean; busy: boolean;
-  onClinic: (id: string) => void; onSave: (body: AccessBody, done: string) => void; onConfirm: (c: Confirm) => void;
+  onClinic: (id: string) => void; onSave: (body: AccessBody, done: string, clinic?: string) => void; onConfirm: (c: Confirm) => void;
 }) {
   const clinic = data.clinics.find((c) => c.id === clinicId);
   const access = person.access.find((a) => a.clinicId === clinicId);
@@ -227,25 +230,32 @@ function PersonDetail({ person, data, clinicId, isSelf, writable, busy, onClinic
   const editable = writable && !busy;
   const who = isSelf ? 'Você' : person.name;
 
-  function setActive(on: boolean) {
+  /** Liga ou desliga o acesso a uma clínica da conta (a da ficha aberta ou qualquer outra, pela lista de clínicas). */
+  function setActiveIn(targetId: string, on: boolean) {
+    const target = data.clinics.find((c) => c.id === targetId);
+    const current = person.access.find((a) => a.clinicId === targetId);
     if (on) {
+      onClinic(targetId);
       // Volta com a função que a pessoa tinha; sem vínculo anterior (ou dentista sem CRO), começa pelo que ela pode ter.
-      const keep = access && (access.role !== 'dentist' || person.cro);
+      const keep = current && (current.role !== 'dentist' || person.cro);
       onSave(
-        { role: keep ? access.role : person.cro ? 'dentist' : 'reception', permissions: keep ? access.permissions : null, active: true },
-        `Acesso a ${clinic?.name} liberado.`,
+        { role: keep ? current.role : person.cro ? 'dentist' : 'reception', permissions: keep ? current.permissions : null, active: true },
+        `Acesso a ${target?.name} liberado.`,
+        targetId,
       );
       return;
     }
-    if (!access) return;
+    if (!current) return;
     onConfirm({
       title: 'Tirar o acesso', label: 'Tirar o acesso', danger: true,
       message: isSelf
-        ? `Você deixa de atender em ${clinic?.name}. Como Master, continua administrando a clínica pelo Workspace.`
-        : `${person.name} deixa de acessar ${clinic?.name}. O histórico e a auditoria são mantidos, e é possível liberar de novo depois.`,
-      run: async () => onSave({ role: access.role, permissions: access.permissions, active: false }, 'Acesso retirado.'),
+        ? `Você deixa de atender em ${target?.name}. Como Master, continua administrando a clínica pelo Workspace.`
+        : `${person.name} deixa de acessar ${target?.name}. O histórico e a auditoria são mantidos, e é possível liberar de novo depois.`,
+      run: async () => onSave({ role: current.role, permissions: current.permissions, active: false }, 'Acesso retirado.', targetId),
     });
   }
+  const setActive = (on: boolean) => setActiveIn(clinicId, on);
+  const activeCount = data.clinics.filter((c) => person.access.some((a) => a.clinicId === c.id && a.active)).length;
 
   function setRole(role: string) {
     if (!access) return;
@@ -282,13 +292,42 @@ function PersonDetail({ person, data, clinicId, isSelf, writable, busy, onClinic
           </p>
         )}
         {data.clinics.length > 1 && (
-          <Field label="Clínica">
-            <Select value={clinicId} onChange={(e) => onClinic(e.target.value)} options={data.clinics.map((c) => {
-              const a = person.access.find((x) => x.clinicId === c.id && x.active);
-              return [c.id, `${c.name} · ${a ? roleLabel(a.role) : 'sem acesso'}`] as [string, string];
-            })} />
-          </Field>
+          <div>
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
+              <h3>Clínicas que {isSelf ? 'você acessa' : 'acessa'}</h3>
+              <span className="subtle">{activeCount} de {data.clinics.length}</span>
+            </div>
+            <p className="subtle">
+              Marque só as clínicas em que {isSelf ? 'você trabalha' : 'a pessoa trabalha'}: o mesmo login vale em todas as marcadas.
+              {activeCount > 1
+                ? ` No Sistema, ${isSelf ? 'você troca' : 'ela troca'} de clínica pelo botão Trocar consultório.`
+                : ' Com duas ou mais marcadas, o Sistema mostra o botão Trocar consultório.'}
+            </p>
+            <div className="clinic-access-list" role="list" aria-label={`Clínicas de ${person.name}`}>
+              {data.clinics.map((c) => {
+                const a = person.access.find((x) => x.clinicId === c.id);
+                const on = Boolean(a?.active);
+                const id = `clinica-${person.userId}-${c.id}`;
+                return (
+                  <div key={c.id} role="listitem" className={`clinic-access-row${c.id === clinicId ? ' selected' : ''}`}>
+                    <input id={id} type="checkbox" checked={on} aria-label={`Acesso a ${c.name}`} disabled={busy || (!on && !writable)}
+                      onChange={(e) => setActiveIn(c.id, e.target.checked)} />
+                    <label htmlFor={id}>
+                      <span>{c.name}</span>
+                      <small className="subtle">{on && a ? roleLabel(a.role) + (a.permissions ? ' (personalizado)' : '') : 'Sem acesso'}</small>
+                    </label>
+                    {on && (
+                      <button type="button" className="btn btn-sm btn-ghost" aria-pressed={c.id === clinicId} onClick={() => onClinic(c.id)}>
+                        {c.id === clinicId ? 'Configurando' : 'Função e áreas'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         )}
+        {data.clinics.length > 1 && !active ? null : (
         <div className="row" style={{ alignItems: 'flex-start' }}>
           <div style={{ flex: 1 }}>
             <strong>Atende em {clinic?.name}</strong>
@@ -298,8 +337,11 @@ function PersonDetail({ person, data, clinicId, isSelf, writable, busy, onClinic
                 : 'Sem acesso ao Sistema desta clínica. Com a conta em somente leitura, não é possível liberar novos acessos.'}
             </p>
           </div>
-          <Toggle label={`Acesso de ${person.name} a ${clinic?.name}`} checked={active} disabled={busy || (!active && !writable)} onChange={setActive} />
+          {data.clinics.length === 1 && (
+            <Toggle label={`Acesso de ${person.name} a ${clinic?.name}`} checked={active} disabled={busy || (!active && !writable)} onChange={setActive} />
+          )}
         </div>
+        )}
         {active && access && (
           <Field label="Função" hint={!person.cro ? 'Para ser dentista, a pessoa precisa informar o CRO em Minha conta.' : undefined}>
             <Select value={access.role} disabled={!editable} onChange={(e) => setRole(e.target.value)}

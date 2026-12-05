@@ -27,6 +27,7 @@ import { WorkspaceMastersPage } from './pages/workspace/Masters';
 import { WorkspaceAccountPage } from './pages/workspace/Account';
 import { WorkspaceClinicPage, WorkspaceClinicsIndex } from './pages/workspace/Clinics';
 import { WorkspacePlanPage } from './pages/workspace/Plan';
+import { WorkspaceNewClinicPage } from './pages/workspace/NewClinic';
 
 /**
  * Endereços antigos da gestão do consultório (Configurações · Consultório, Automações e Plano; Auditoria).
@@ -104,6 +105,7 @@ export function App() {
         <Route path="/workspace" element={<WorkspaceLayout />}>
           <Route index element={<WorkspaceOverviewPage />} />
           <Route path="clinicas" element={<WorkspaceClinicsIndex />} />
+          <Route path="clinicas/nova" element={<WorkspaceNewClinicPage />} />
           <Route path="clinicas/:clinicId/:tab?/:itemId?" element={<WorkspaceClinicPage />} />
           <Route path="pessoas" element={<WorkspacePeoplePage />} />
           <Route path="masters" element={<WorkspaceMastersPage />} />
