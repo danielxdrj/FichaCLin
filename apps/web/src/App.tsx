@@ -5,6 +5,7 @@ import { lastArea, rememberAccount } from './lib/area';
 import { planFromSearch } from './lib/plans';
 import { Layout } from './components/Layout';
 import { WorkspaceLayout } from './components/WorkspaceLayout';
+import { SystemWithoutRole } from './components/SystemWithoutRole';
 import { Button } from './components/ui';
 import { LoginPage } from './pages/Login';
 import { SignupPage } from './pages/Signup';
@@ -120,7 +121,9 @@ export function App() {
   }
   if (!me.current) {
     // Master entra pelo Workspace; volta direto ao Sistema só se estava nele por último e atende em alguma clínica.
-    if (master && !(lastArea() === 'sistema' && me.clinics.length > 0)) return <Navigate to="/workspace" replace />;
+    if (master && lastArea() !== 'sistema') return <Navigate to="/workspace" replace />;
+    // Master que escolheu o Sistema sem atender em nenhuma unidade: a página explica como definir a função.
+    if (master && me.clinics.length === 0) return pathname === '/' ? <SystemWithoutRole /> : <Navigate to="/" replace />;
     return <ClinicPickerPage />;
   }
   inSystem.current = true;

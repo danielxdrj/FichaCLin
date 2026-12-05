@@ -6,7 +6,7 @@ import { useSession } from '../lib/session';
 import { useAppearance } from '../lib/appearance';
 import { rememberArea, type Area } from '../lib/area';
 import { BrandMark, Icon } from './Icon';
-import { Segmented, useToast } from './ui';
+import { Segmented } from './ui';
 
 const COLLAPSE_KEY = 'fichaclin-sidebar-collapsed';
 
@@ -38,18 +38,12 @@ function firstName(name: string): string {
 
 /**
  * Troca de área para quem é Master: Workspace (gestão da conta) ou Sistema (atendimento).
- * Entrar no Sistema exige função em alguma clínica; sem função, a pessoa é levada a definir a própria.
+ * Sem função em nenhuma unidade, o Sistema mostra como definir a própria (o controle fica em "Sistema").
  */
 export function useGoToArea() {
-  const { me } = useSession();
   const navigate = useNavigate();
-  const toast = useToast();
   return (area: Area) => {
-    if (area === 'sistema' && me && !me.current && me.clinics.length === 0) {
-      toast.show('Você ainda não atende em nenhuma clínica. Defina a sua função para entrar no Sistema.', 'error');
-      navigate(`/workspace/pessoas?pessoa=${me.user.id}`);
-      return;
-    }
+    // Sem função em nenhuma unidade, o Sistema abre mesmo assim (a troca fica em "Sistema") e explica o que falta.
     rememberArea(area);
     navigate(area === 'workspace' ? '/workspace' : '/');
   };
