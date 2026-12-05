@@ -14,14 +14,14 @@ const ACTION_GROUPS: [string, string][] = [
   ['record.export', 'Exportações'],
   ['agenda.', 'Agenda'],
   ['membership.', 'Usuários e permissões'],
-  ['clinic.,dpa.,anamnesis_template.,session.', 'Consultório e acesso'],
+  ['clinic.,dpa.,anamnesis_template.,session.', 'Unidade e acesso'],
   ['support.', 'Suporte'],
   ['automation.', 'Automações'],
   ['attachment.', 'Radiografias'],
 ];
 
 /**
- * Workspace · Clínica · Auditoria (REQ-33): quem acessou cada prontuário e o que mudou na clínica. Quem audita é o
+ * Workspace · Clínica · Auditoria (REQ-33): quem acessou cada prontuário e o que mudou na unidade. Quem audita é o
  * Master da conta, que pode não atender: por isso o paciente aparece só pelo nome, sem abrir a ficha.
  */
 export function ClinicAuditTab() {
@@ -60,7 +60,7 @@ export function ClinicAuditTab() {
     <>
       <div className="row wrap" style={{ justifyContent: 'space-between', marginBottom: 16 }}>
         <p className="muted" style={{ maxWidth: '75ch' }}>
-          Quem abriu, criou, alterou ou exportou cada prontuário, e o que mudou na clínica. Os registros não podem ser alterados nem apagados.
+          Quem abriu, criou, alterou ou exportou cada prontuário, e o que mudou na unidade. Os registros não podem ser alterados nem apagados.
         </p>
         {chain && (chain.intact
           ? <Status tone="ok">Cadeia de integridade verificada</Status>

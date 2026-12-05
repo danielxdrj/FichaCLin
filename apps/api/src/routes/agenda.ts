@@ -56,7 +56,7 @@ async function checkLinks(db: PoolClient, patientId?: string | null, professiona
       "SELECT 1 FROM memberships WHERE user_id = $1 AND clinic_id = app_clinic_id() AND active AND role = 'dentist'",
       [professionalId],
     );
-    if (!m.rowCount) throw badRequest('Profissional não encontrado neste consultório');
+    if (!m.rowCount) throw badRequest('Profissional não encontrado nesta unidade');
   }
 }
 

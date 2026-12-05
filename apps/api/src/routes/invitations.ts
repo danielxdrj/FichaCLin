@@ -132,7 +132,7 @@ export async function invitationRoutes(app: FastifyInstance) {
           WHERE m.clinic_id = app_clinic_id() AND m.active AND u.email = $1`,
         [body.email],
       );
-      if (member.rowCount) throw conflict('Esta pessoa já faz parte da equipe deste consultório.');
+      if (member.rowCount) throw conflict('Esta pessoa já faz parte da equipe desta unidade.');
       // Limite de usuários do plano (quando houver): ativos + convites pendentes.
       if (a.limits.maxUsers !== null) {
         const used = (
@@ -142,7 +142,7 @@ export async function invitationRoutes(app: FastifyInstance) {
           )
         ).rows[0].n;
         if (Number(used) >= a.limits.maxUsers) {
-          throw new HttpError(403, 'PLAN_LIMIT', `O plano do consultório permite até ${a.limits.maxUsers} usuários. Fale com o suporte.`);
+          throw new HttpError(403, 'PLAN_LIMIT', `O plano permite até ${a.limits.maxUsers} usuários por unidade. Fale com o suporte.`);
         }
       }
       // Um convite aberto por e-mail: o anterior (vencido ou não) é cancelado e substituído.

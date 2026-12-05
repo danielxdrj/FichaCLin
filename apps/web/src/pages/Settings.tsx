@@ -287,7 +287,7 @@ export function SecurityTab() {
         </div>
         {Boolean(me?.masterOf.length) && (
           <p className="subtle">
-            Para exigir a verificação de toda a equipe de uma clínica, abra <Link to="/workspace/clinicas">Workspace › Clínicas</Link>, aba Segurança.
+            Para exigir a verificação de toda a equipe de uma unidade, abra <Link to="/workspace/unidades">Workspace › Unidades</Link>, aba Segurança.
           </p>
         )}
       </div>
@@ -348,8 +348,8 @@ export function AppearanceTab() {
       <ErrorAlert error={error} />
       <div className="row wrap" style={{ justifyContent: 'space-between' }}>
         <p className="subtle">
-          Logotipo e cor da marca de cada clínica valem para toda a equipe e são definidos por um Master da conta
-          {me?.masterOf.length ? <>, em <Link to="/workspace/clinicas">Workspace › Clínicas</Link></> : null}.
+          Logotipo e cor da marca de cada unidade valem para toda a equipe e são definidos por um Master da conta
+          {me?.masterOf.length ? <>, em <Link to="/workspace/unidades">Workspace › Unidades</Link></> : null}.
         </p>
         <button type="button" className="btn btn-ghost" disabled={isDefault} onClick={() => change(DEFAULT_APPEARANCE)}>
           Voltar ao padrão

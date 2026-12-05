@@ -148,7 +148,7 @@ export function InvitePage() {
         {header}
         {mine ? (
           <div className="stack">
-            <p className="muted">Você está conectado(a) como {me.user.name}. Ao aceitar, {info.clinicName} aparece na sua lista de consultórios.</p>
+            <p className="muted">Você está conectado(a) como {me.user.name}. Ao aceitar, {info.clinicName} aparece na sua lista de unidades.</p>
             <ErrorAlert error={error} />
             <Button variant="primary" size="lg" block busy={busy} onClick={acceptAsMe}>Aceitar convite</Button>
           </div>

@@ -106,14 +106,14 @@ const DESCRIBE: Record<string, Describe> = {
   }),
   'clinic.update': (_e, who) => {
     const changed: string[] = Array.isArray(_e.metadata?.changed) ? _e.metadata!.changed : [];
-    return { sentence: `${who} alterou os dados do consultório.`, lines: changed.length ? [['Campos alterados', list(changed.map((c) => CLINIC_FIELD[c] ?? c))]] : [] };
+    return { sentence: `${who} alterou os dados da unidade.`, lines: changed.length ? [['Campos alterados', list(changed.map((c) => CLINIC_FIELD[c] ?? c))]] : [] };
   },
   'invitation.create': (e, who) => ({ sentence: `${who} convidou uma pessoa para a equipe como ${e.metadata?.role ? roleLabel(e.metadata.role) : 'membro'}.`, lines: [] }),
   'record.export_bulk': (e, who) => ({
     sentence: `${who} exportou ${e.metadata?.count ?? 'vários'} prontuários de uma vez.`,
     lines: [['Pacientes incluídos', ({ all: 'todos', active: 'ativos', inactive: 'inativos' } as Record<string, string>)[e.metadata?.status] ?? '—']],
   }),
-  'clinic.branding': (e, who) => ({ sentence: `${who} ${e.metadata?.accentColor ? 'definiu' : 'removeu'} a cor da marca do consultório.`, lines: [] }),
+  'clinic.branding': (e, who) => ({ sentence: `${who} ${e.metadata?.accentColor ? 'definiu' : 'removeu'} a cor da marca da unidade.`, lines: [] }),
   'automation.toggle': (e, who) => ({
     sentence: `${who} ${e.metadata?.enabled ? 'ativou' : 'desativou'} o envio de lembretes de consulta por ${e.metadata?.channel === 'whatsapp' ? 'WhatsApp' : 'e-mail'}.`,
     lines: [],
@@ -147,7 +147,7 @@ const DESCRIBE: Record<string, Describe> = {
 };
 
 for (const [prefix, verb] of [
-  ['membership.granted', 'liberou o acesso de uma pessoa a esta clínica'],
+  ['membership.granted', 'liberou o acesso de uma pessoa a esta unidade'],
   ['membership.role_changed', 'alterou a função de um usuário'],
   ['membership.active_changed', 'ativou ou desativou um usuário'],
   ['membership.permissions_changed', 'alterou permissões de um usuário'],
@@ -166,9 +166,9 @@ for (const [prefix, verb] of [
 }
 
 // Eventos da conta: aparecem na auditoria de cada clínica dela (quem ganha ou perde poder sobre a clínica).
-DESCRIBE['clinic.created'] = (_e, who) => ({ sentence: `${who} criou esta clínica na conta.`, lines: [] });
+DESCRIBE['clinic.created'] = (_e, who) => ({ sentence: `${who} criou esta unidade na clínica.`, lines: [] });
 DESCRIBE['account.plan_chosen'] = (e, who) => ({
-  sentence: `${who} escolheu o plano ${PLAN_LABEL[e.metadata?.plan] ?? 'da conta'}. O plano vale para todas as clínicas da conta.`,
+  sentence: `${who} escolheu o plano ${PLAN_LABEL[e.metadata?.plan] ?? 'da conta'}. O plano vale para todas as unidades da clínica.`,
   lines: e.metadata?.trialEndsAt ? [['Teste grátis até', formatDateTime(e.metadata.trialEndsAt)]] : [],
 });
 DESCRIBE['account.subscription_requested'] = (e, who) => ({
@@ -201,10 +201,10 @@ DESCRIBE['account.subscription_canceled'] = () => ({
   sentence: 'A assinatura terminou, como pedido no cancelamento. A conta ficou somente leitura; nenhum dado foi apagado.', lines: [],
 });
 DESCRIBE['account.master_added'] = (_e, who) => ({
-  sentence: `${who} tornou uma pessoa Master da conta: ela passa a administrar todas as clínicas da conta.`, lines: [],
+  sentence: `${who} tornou uma pessoa Master da conta: ela passa a administrar todas as unidades da clínica.`, lines: [],
 });
 DESCRIBE['account.master_removed'] = (_e, who) => ({
-  sentence: `${who} tirou de uma pessoa a condição de Master da conta. A função dela nas clínicas não mudou.`, lines: [],
+  sentence: `${who} tirou de uma pessoa a condição de Master da conta. A função dela nas unidades não mudou.`, lines: [],
 });
 DESCRIBE['account.owner_transferred'] = (_e, who) => ({
   sentence: `${who} transferiu a responsabilidade pela assinatura para outro Master, confirmando com a senha.`, lines: [],

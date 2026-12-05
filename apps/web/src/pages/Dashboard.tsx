@@ -30,7 +30,7 @@ const STATUS_TONE: Record<string, [Tone, string, string?]> = {
 };
 
 const STEPS: Record<string, { label: string; to: string }> = {
-  clinic: { label: 'Complete os dados do consultório', to: '/workspace/clinicas' },
+  clinic: { label: 'Complete os dados da unidade', to: '/workspace/unidades' },
   professionals: { label: 'Informe o CRO de quem atende', to: '/configuracoes/conta' },
   team: { label: 'Convide a equipe', to: '/workspace/pessoas' },
   patient: { label: 'Cadastre o primeiro paciente', to: '/pacientes/novo' },
@@ -50,7 +50,7 @@ function greeting(name: string) {
 /** Os primeiros passos aparecem para quem é Master; os de gestão levam à clínica, no Workspace. */
 function OnboardingPanel({ data, clinicId, onDismiss }: { data: Onboarding; clinicId: string; onDismiss: () => void }) {
   const pct = Math.round((data.done / data.total) * 100);
-  const target = (key: string) => (key === 'clinic' ? `/workspace/clinicas/${clinicId}` : STEPS[key]?.to ?? '/');
+  const target = (key: string) => (key === 'clinic' ? `/workspace/unidades/${clinicId}` : STEPS[key]?.to ?? '/');
   return (
     <section className="onboarding" aria-labelledby="onb-title">
       <div className="onboarding-head">
@@ -288,7 +288,7 @@ export function DashboardPage() {
                   </div>
                 ))}
               </div>
-              <div className="panel-foot"><Link to={`/workspace/clinicas/${me.current.clinicId}/auditoria`}>Ver auditoria completa</Link></div>
+              <div className="panel-foot"><Link to={`/workspace/unidades/${me.current.clinicId}/auditoria`}>Ver auditoria completa</Link></div>
             </section>
           )}
         </aside>

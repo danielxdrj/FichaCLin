@@ -92,7 +92,7 @@ export function SupportPage() {
     <>
       {managed ? (
         <div className="row wrap" style={{ justifyContent: 'space-between', marginBottom: 16 }}>
-          <p className="muted">Canal oficial de atendimento do Fichaclin. Acompanhe aqui as solicitações desta clínica.</p>
+          <p className="muted">Canal oficial de atendimento do Fichaclin. Acompanhe aqui as solicitações desta unidade.</p>
           {newButton}
         </div>
       ) : (
@@ -107,7 +107,7 @@ export function SupportPage() {
       {!data ? <Loading /> : (
         <>
           <div className={ticketId ? 'master-detail' : ''}>
-            <Section title="Solicitações" description={data.seesAll ? 'Todas as solicitações do consultório.' : 'Solicitações abertas por você.'}>
+            <Section title="Solicitações" description={data.seesAll ? 'Todas as solicitações da unidade.' : 'Solicitações abertas por você.'}>
               <div className="list-plain">
                 {data.tickets.length === 0 ? (
                   <EmptyState title="Nenhuma solicitação ainda">Use "Nova solicitação" para falar com a equipe do Fichaclin.</EmptyState>
@@ -152,13 +152,13 @@ export function SupportPage() {
               <div className="section-head">
                 <div>
                   <h2>Acesso do suporte ao ambiente</h2>
-                  <p>A equipe do Fichaclin só entra no ambiente do consultório com a sua autorização, por prazo limitado (máximo 72 horas).</p>
+                  <p>A equipe do Fichaclin só entra no ambiente da unidade com a sua autorização, por prazo limitado (máximo 72 horas).</p>
                 </div>
                 <button className="btn" onClick={() => setGranting({})}><Icon name="lock" size={16} /> Autorizar acesso</button>
               </div>
               <div className="list-plain">
                 {data.grants.length === 0 ? (
-                  <EmptyState title="Nenhuma autorização concedida">O suporte não tem e nunca teve acesso ao ambiente deste consultório.</EmptyState>
+                  <EmptyState title="Nenhuma autorização concedida">O suporte não tem e nunca teve acesso ao ambiente desta unidade.</EmptyState>
                 ) : (
                   <div className="table-wrap">
                     <table className="table" aria-label="Autorizações de acesso do suporte">
@@ -193,14 +193,14 @@ export function SupportPage() {
           )}
           {data.canManage && !managed && me?.current && (
             <p className="subtle" style={{ marginTop: 28 }}>
-              A equipe do Fichaclin só entra no ambiente do consultório com a autorização de um Master, por prazo limitado.
-              Para autorizar ou revogar, abra <Link to={`/workspace/clinicas/${me.current.clinicId}/suporte`}>Workspace › Clínicas › Suporte</Link>.
+              A equipe do Fichaclin só entra no ambiente da unidade com a autorização de um Master, por prazo limitado.
+              Para autorizar ou revogar, abra <Link to={`/workspace/unidades/${me.current.clinicId}/suporte`}>Workspace › Unidades › Suporte</Link>.
             </p>
           )}
 
           <p className="subtle" style={{ marginTop: 28 }}>
             Encarregado de dados (LGPD): {data.dpo.name} · <a href={`mailto:${data.dpo.email}`}>{data.dpo.email}</a>.
-            Pacientes que queiram exercer direitos sobre seus dados devem procurar o consultório.
+            Pacientes que queiram exercer direitos sobre seus dados devem procurar a clínica.
           </p>
         </>
       )}
@@ -388,7 +388,7 @@ function NewTicketModal({ initialCategory, preset, onClose, onDone }: { initialC
           {form.category === 'seguranca' && (
             <div className="col-12 alert warning">
               Suspeita de acesso indevido ou vazamento? Descreva o que observou e quando, e marque a prioridade como
-              Crítica. Se houver risco para pacientes, o consultório (controlador) pode ter prazo legal para comunicar a ANPD.
+              Crítica. Se houver risco para pacientes, a clínica (controladora) pode ter prazo legal para comunicar a ANPD.
             </div>
           )}
         </div>
@@ -435,7 +435,7 @@ function GrantModal({ tickets, initialTicketId, onClose, onDone }: {
     <Modal title="Autorizar acesso do suporte" onClose={onClose}>
       <form className="stack" onSubmit={submit}>
         <p className="muted">
-          A equipe do Fichaclin poderá acessar o ambiente deste consultório até o prazo escolhido. Você pode revogar a
+          A equipe do Fichaclin poderá acessar o ambiente desta unidade até o prazo escolhido. Você pode revogar a
           qualquer momento. A autorização fica registrada na auditoria.
         </p>
         <Field label="Solicitação relacionada">

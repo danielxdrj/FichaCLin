@@ -60,7 +60,7 @@ async function main() {
       const r = await activateSubscription(db, accountId, { plan: plan as 'simples' | 'max' | undefined, start });
       console.log(`Assinatura de "${r.accountName}" ativa no plano ${PLAN_LABEL[r.plan]}.`);
       console.log(`Primeiro período: de ${when(r.periodStart)} a ${when(r.periodEnd)}.`);
-      console.log(`Mensalidade: ${money(r.amountCents)}${r.amountComplete ? '' : ' + clínica(s) adicional(is) com valor a combinar'}.`);
+      console.log(`Mensalidade: ${money(r.amountCents)}${r.amountComplete ? '' : ' + unidade(s) adicional(is) com valor a combinar'}.`);
       return;
     }
     if (command === 'payment') {

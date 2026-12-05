@@ -14,10 +14,10 @@ export function useClinicCreation() {
   // quem responde por ela cria.
   const extra = clinics.length >= account.includedClinics;
   const allowed = account.writable && (!extra || (account.billingStatus === 'active' && account.responsible));
-  const reason = !account.writable ? 'A conta está em somente leitura: não é possível cadastrar clínicas agora.'
+  const reason = !account.writable ? 'A conta está em somente leitura: não é possível cadastrar unidades agora.'
     : allowed ? null
-    : account.billingStatus === 'active' ? 'Uma clínica adicional muda o valor da assinatura: só quem responde por ela pode cadastrar.'
-    : 'Durante o teste grátis a conta tem uma clínica. Outras clínicas ficam disponíveis com a assinatura ativa.';
+    : account.billingStatus === 'active' ? 'Uma unidade adicional muda o valor da assinatura: só quem responde por ela pode cadastrar.'
+    : 'Durante o teste grátis a clínica tem uma unidade. Outras unidades ficam disponíveis com a assinatura ativa.';
   return { extra, allowed, reason };
 }
 
@@ -46,8 +46,8 @@ export function WorkspaceNewClinicPage() {
     try {
       const r = await post<{ id: string }>(`/workspace/accounts/${accountId}/clinics`, { ...c, ...(extra ? { acceptExtraCost: accept } : {}) });
       await reload();
-      toast.show(`Clínica ${String(c.name).trim()} cadastrada`);
-      navigate(`/workspace/clinicas/${r.id}`);
+      toast.show(`Unidade ${String(c.name).trim()} cadastrada`);
+      navigate(`/workspace/unidades/${r.id}`);
     } catch (err) {
       setError(err);
       setBusy(false);
@@ -57,9 +57,9 @@ export function WorkspaceNewClinicPage() {
   return (
     <>
       <PageHead
-        crumb={<><Link to="/workspace">Visão geral</Link> <span aria-hidden="true">/</span> Clínicas</>}
-        title="Cadastrar clínica"
-        subtitle="Os dados de cada clínica ficam isolados: pacientes e prontuários de uma não aparecem na outra." />
+        crumb={<><Link to="/workspace">Visão geral</Link> <span aria-hidden="true">/</span> Unidades</>}
+        title="Cadastrar unidade"
+        subtitle="Os dados de cada unidade ficam isolados: pacientes e prontuários de uma não aparecem na outra." />
       {!allowed ? (
         <Card>
           <p className="muted">{reason}</p>
@@ -72,10 +72,10 @@ export function WorkspaceNewClinicPage() {
         </Card>
       ) : (
         <form className="stack" onSubmit={submit}>
-          <Card title="Dados da clínica">
+          <Card title="Dados da unidade">
             <ClinicFields c={c} set={set} setAddr={setAddr} autoFocus />
             <p className="subtle" style={{ marginTop: 12 }}>
-              Só o nome é obrigatório agora; o resto pode ser completado depois em Clínicas › Dados e identidade, onde
+              Só o nome é obrigatório agora; o resto pode ser completado depois em Unidades › Dados e identidade, onde
               também ficam o logotipo e a cor da marca.
             </p>
           </Card>
@@ -83,7 +83,7 @@ export function WorkspaceNewClinicPage() {
             <Card>
               <div className="alert info" role="note">
                 <span>
-                  <strong>Esta é uma clínica adicional.</strong> O plano inclui {overview.account.includedClinics === 1 ? 'uma clínica' : `${overview.account.includedClinics} clínicas`};
+                  <strong>Esta é uma unidade adicional.</strong> O plano inclui {overview.account.includedClinics === 1 ? 'uma unidade' : `${overview.account.includedClinics} unidades`};
                   {' '}cada adicional tem valor mensal próprio:{' '}
                   {unitPriceCents === null
                     ? 'o valor é sob consulta, e a equipe do Fichaclin informa antes de qualquer cobrança.'
@@ -93,15 +93,15 @@ export function WorkspaceNewClinicPage() {
               </div>
               <label className="check" style={{ marginTop: 12 }}>
                 <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} required />
-                <span>Entendi que esta clínica aumenta o valor mensal da assinatura.</span>
+                <span>Entendi que esta unidade aumenta o valor mensal da assinatura.</span>
               </label>
             </Card>
           )}
           <ErrorAlert error={error} />
-          <p className="subtle">Depois de cadastrar, libere a clínica para as pessoas em Usuários e acessos.</p>
+          <p className="subtle">Depois de cadastrar, libere a unidade para as pessoas em Usuários e acessos.</p>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <Link className="btn" to="/workspace">Cancelar</Link>
-            <Button type="submit" variant="primary" busy={busy} busyLabel="Cadastrando…">Cadastrar clínica</Button>
+            <Button type="submit" variant="primary" busy={busy} busyLabel="Cadastrando…">Cadastrar unidade</Button>
           </div>
         </form>
       )}

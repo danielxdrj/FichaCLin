@@ -258,6 +258,31 @@ describe('Clínicas da conta e acesso por clínica', () => {
     expect((await first()).profileComplete).toBe(true);
   });
 
+  it('os dados da clínica ficam na conta: o Master edita, a mudança vai para a auditoria de cada unidade', async () => {
+    const c = await contractWithoutCro('dados.clinica@dev.fichaclin.test', 'Unidade Centro Dados');
+    const url = `/api/workspace/accounts/${c.accountId}/clinic`;
+    expect((await c.session.call('GET', url)).body).toMatchObject({ name: 'Unidade Centro Dados', cnpj: null });
+    expect((await c.session.call('GET', `/api/workspace/accounts/${c.accountId}`)).body.account.clinicComplete).toBe(false);
+    const data = {
+      name: 'Odonto Fictícia', legalName: 'Odonto Fictícia Ltda', cnpj: '00.000.000/0001-00', phone: '(21) 97777-0000',
+      email: 'contato@dev.fichaclin.test', techLeadName: 'Dra. Fictícia', techLeadCro: 'CRO-RJ 00001',
+      address: { city: 'Nova Iguaçu', state: 'RJ' },
+    };
+    expect((await c.session.call('PUT', url, data)).status).toBe(200);
+    expect((await c.session.call('GET', url)).body).toMatchObject(data);
+    const overview = (await c.session.call('GET', `/api/workspace/accounts/${c.accountId}`)).body;
+    expect(overview.account).toMatchObject({ name: 'Odonto Fictícia', clinicComplete: true });
+    // A unidade continua com o próprio nome.
+    expect(overview.clinics[0].name).toBe('Unidade Centro Dados');
+    const logged = (await owner.query("SELECT metadata FROM audit_log WHERE clinic_id = $1 AND action = 'account.clinic_updated'", [c.clinicId])).rows;
+    expect(logged).toHaveLength(1);
+    expect(logged[0].metadata.changed).toEqual(expect.arrayContaining(['name', 'cnpj', 'address']));
+    // Quem não é Master da conta não vê nem altera.
+    const other = await contractWithoutCro('outra.dados@dev.fichaclin.test', 'Unidade Outra');
+    expect((await other.session.call('GET', url)).status).toBe(404);
+    expect((await other.session.call('PUT', url, data)).status).toBe(404);
+  });
+
   it('o Master libera outra clínica da conta, com função e áreas próprias, sem novo convite', async () => {
     ana = await inviteViaWorkspace(master, clinic1, { email: 'ana.rede@dev.fichaclin.test', name: 'Ana Fictícia', role: 'reception' });
     expect((await ana.session.call('GET', '/api/auth/me')).body.clinics.map((c: any) => c.id)).toEqual([clinic1]);

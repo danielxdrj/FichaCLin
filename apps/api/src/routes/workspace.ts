@@ -202,9 +202,18 @@ export async function workspaceRoutes(app: FastifyInstance) {
           [account.id, account.ownerUserId],
         )
       ).rows;
+      const clinicComplete = (
+        await db.query<{ ok: boolean }>(
+          `SELECT (coalesce(btrim(legal_name), '') <> '' AND coalesce(btrim(cnpj), '') <> ''
+                   AND coalesce(btrim(phone), '') <> '' AND coalesce(btrim(address->>'city'), '') <> '') AS ok
+             FROM accounts WHERE id = $1`,
+          [account.id],
+        )
+      ).rows[0].ok;
       return {
         account: {
           id: account.id, name: account.name, plan: account.plan, billingStatus: account.billingStatus,
+          clinicComplete,
           suspensionReason: account.suspensionReason, trialEndsAt: account.trialEndsAt, trialDaysLeft: account.trialDaysLeft,
           features: account.features, responsible: account.responsible, writable: account.writable,
           periodEnd: account.periodEnd, pendingPlan: account.pendingPlan, cancelAtPeriodEnd: account.cancelAtPeriodEnd,
@@ -217,13 +226,49 @@ export async function workspaceRoutes(app: FastifyInstance) {
     }),
   );
 
+  // Dados da CLÍNICA (a empresa, que é a conta): nome, razão social, CNPJ, contatos, endereço e responsável
+  // técnico. Cada unidade tem os próprios dados em Unidades › Dados. Só Masters; conta suspensa não altera.
+  const CLINIC_PROFILE = `SELECT name, legal_name AS "legalName", cnpj, phone, email::text AS email, address,
+                                 tech_lead_name AS "techLeadName", tech_lead_cro AS "techLeadCro"
+                            FROM accounts WHERE id = $1`;
+  app.get('/api/workspace/accounts/:accountId/clinic', { preHandler: authed }, async (req) =>
+    inAccount(req, async (db, account) => (await db.query(CLINIC_PROFILE, [account.id])).rows[0]),
+  );
+
+  app.put('/api/workspace/accounts/:accountId/clinic', { preHandler: authed }, async (req) => {
+    const body = clinicSchema.omit({ reminderLegalBasis: true }).extend({
+      name: z.string().trim().min(2, 'Informe o nome da clínica').max(120),
+    }).parse(req.body);
+    return inAccount(req, async (db, account) => {
+      assertWritable(account);
+      const before = (await db.query(CLINIC_PROFILE, [account.id])).rows[0] as Record<string, unknown>;
+      await db.query(
+        `UPDATE accounts SET name = $2, legal_name = $3, cnpj = $4, phone = $5, email = $6, address = $7,
+                tech_lead_name = $8, tech_lead_cro = $9 WHERE id = $1`,
+        [
+          account.id, body.name, body.legalName || null, body.cnpj || null, body.phone || null, body.email || null,
+          body.address, body.techLeadName || null, body.techLeadCro || null,
+        ],
+      );
+      const after: Record<string, unknown> = {
+        name: body.name, legalName: body.legalName || null, cnpj: body.cnpj || null, phone: body.phone || null,
+        email: body.email || null, techLeadName: body.techLeadName || null, techLeadCro: body.techLeadCro || null,
+      };
+      const changed = Object.keys(after).filter((k) => (before[k] ?? null) !== after[k]);
+      if (JSON.stringify(before.address ?? {}) !== JSON.stringify(body.address)) changed.push('address');
+      // Identificação do controlador: a mudança aparece na auditoria de cada unidade da clínica.
+      await auditAccount(db, req, await clinicIds(db, account.id), account.id, 'account.clinic_updated', { changed });
+      return { ok: true };
+    });
+  });
+
   // Nova clínica na conta. O plano inclui uma clínica; as demais são adicionais, com valor mensal próprio:
   // exigem assinatura ativa (no teste grátis a conta tem uma clínica), só quem responde pela assinatura cria, e
   // a pessoa confirma que viu o valor antes (`acceptExtraCost`). O proporcional do ciclo fica no histórico.
   app.post('/api/workspace/accounts/:accountId/clinics', { preHandler: authed }, async (req, reply) => {
-    // Cadastro completo: os mesmos dados de Clínicas › Dados (só o nome é obrigatório).
+    // Cadastro completo: os mesmos dados de Unidades › Dados (só o nome é obrigatório).
     const body = clinicSchema.extend({
-      name: z.string().trim().min(2, 'Informe o nome da clínica').max(120),
+      name: z.string().trim().min(2, 'Informe o nome da unidade').max(120),
       acceptExtraCost: z.boolean().optional(),
     }).parse(req.body);
     const id = await inAccount(req, async (db, account) => {
@@ -231,13 +276,13 @@ export async function workspaceRoutes(app: FastifyInstance) {
       const existing = await clinicIds(db, account.id);
       const extra = existing.length >= INCLUDED_CLINICS;
       if (extra && account.billingStatus !== 'active') {
-        throw new HttpError(402, 'SUBSCRIPTION_REQUIRED', 'Durante o teste grátis a conta tem uma clínica. Para adicionar outra, é preciso assinar.');
+        throw new HttpError(402, 'SUBSCRIPTION_REQUIRED', 'Durante o teste grátis a clínica tem uma unidade. Para adicionar outra, é preciso assinar.');
       }
       if (extra && !account.responsible) {
-        throw forbidden('Uma clínica adicional muda o valor da assinatura: só quem responde por ela pode criar.');
+        throw forbidden('Uma unidade adicional muda o valor da assinatura: só quem responde por ela pode criar.');
       }
       if (extra && !body.acceptExtraCost) {
-        throw new HttpError(409, 'EXTRA_CLINIC_CONFIRMATION', 'Esta clínica é adicional ao plano e tem valor mensal próprio. Confirme para criar.', {
+        throw new HttpError(409, 'EXTRA_CLINIC_CONFIRMATION', 'Esta unidade é adicional ao plano e tem valor mensal próprio. Confirme para criar.', {
           includedClinics: INCLUDED_CLINICS, additionalClinicPriceCents: ADDITIONAL_CLINIC_PRICE_CENTS,
         });
       }
@@ -354,7 +399,7 @@ export async function workspaceRoutes(app: FastifyInstance) {
           [account.id, userId, clinicId],
         )
       ).rows[0];
-      if (!target?.clinic_ok) throw notFound('Clínica não encontrada nesta conta');
+      if (!target?.clinic_ok) throw notFound('Unidade não encontrada nesta clínica');
       if (!target.in_account) throw notFound('Esta pessoa ainda não faz parte da conta. Envie um convite.');
       if (body.role === 'dentist' && !target.cro) {
         throw badRequest('Para ser dentista, a pessoa precisa informar o CRO em Minha conta (REQ-19)');
@@ -380,7 +425,7 @@ export async function workspaceRoutes(app: FastifyInstance) {
           )
         ).rows[0].n;
         if (used >= account.maxUsers) {
-          throw new HttpError(403, 'PLAN_LIMIT', `O plano permite até ${account.maxUsers} usuários por clínica. Fale com o suporte.`);
+          throw new HttpError(403, 'PLAN_LIMIT', `O plano permite até ${account.maxUsers} usuários por unidade. Fale com o suporte.`);
         }
       }
       // Lista igual ao padrão da função é guardada como "padrão" (NULL): acompanha mudanças futuras do padrão.
@@ -422,7 +467,7 @@ export async function workspaceRoutes(app: FastifyInstance) {
         )
       ).rows[0];
       if (target.master) throw conflict('Esta pessoa já é Master da conta.');
-      if (!target.member) throw notFound('Só quem já trabalha numa clínica da conta pode se tornar Master. Envie um convite primeiro.');
+      if (!target.member) throw notFound('Só quem já trabalha numa unidade da clínica pode se tornar Master. Envie um convite primeiro.');
       const clinics = await clinicIds(db, account.id);
       await db.query('INSERT INTO account_masters (account_id, user_id, created_by) VALUES ($1, $2, $3)', [account.id, userId, auth(req).userId]);
       await auditAccount(db, req, clinics, account.id, 'account.master_added', { targetUserId: userId });

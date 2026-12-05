@@ -42,27 +42,27 @@ export function WorkspaceOverviewPage() {
       await refresh();
       navigate('/');
     } catch (err) {
-      toast.show(err instanceof Error ? err.message : 'Não foi possível abrir a clínica.', 'error');
+      toast.show(err instanceof Error ? err.message : 'Não foi possível abrir a unidade.', 'error');
       setOpening(null);
     }
   }
 
   return (
     <>
-      <PageHead title="Visão geral" subtitle={`Conta ${account.name}: as clínicas, as pessoas e a assinatura num só lugar.`} />
+      <PageHead title="Visão geral" subtitle={`${account.name}: as unidades, as pessoas e a assinatura num só lugar.`} />
       <div className="grid-2">
-        <Card title={`Clínicas (${clinics.length})`} bodyClass=""
+        <Card title={`Unidades (${clinics.length})`} bodyClass=""
           actions={account.writable && (canAddClinic
-            ? <Link className="btn btn-sm btn-primary" to="/workspace/clinicas/nova">Cadastrar clínica</Link>
-            : <Button variant="primary" size="sm" icon="plus" disabled>Cadastrar clínica</Button>)}>
+            ? <Link className="btn btn-sm btn-primary" to="/workspace/unidades/nova">Cadastrar unidade</Link>
+            : <Button variant="primary" size="sm" icon="plus" disabled>Cadastrar unidade</Button>)}>
           <div className="table-wrap">
-            <table className="table" aria-label="Clínicas da conta">
-              <thead><tr><th>Clínica</th><th>Equipe</th><th>Você nesta clínica</th><th><span className="sr-only">Ações</span></th></tr></thead>
+            <table className="table" aria-label="Unidades da clínica">
+              <thead><tr><th>Unidade</th><th>Equipe</th><th>Você nesta unidade</th><th><span className="sr-only">Ações</span></th></tr></thead>
               <tbody>
                 {clinics.map((c) => (
                   <tr key={c.id}>
                     <td>
-                      <Link className="primary" to={`/workspace/clinicas/${c.id}`} title={`Administrar ${c.name}`}>{c.name}</Link>
+                      <Link className="primary" to={`/workspace/unidades/${c.id}`} title={`Administrar ${c.name}`}>{c.name}</Link>
                       <div className="subtle">{c.city ?? 'Cidade não informada'}{c.requireMfa ? ' · exige verificação em duas etapas' : ''}</div>
                     </td>
                     <td>
@@ -99,16 +99,16 @@ export function WorkspaceOverviewPage() {
               {account.subscriptionRequested && (<><dt>Pedido de assinatura</dt><dd>Enviado; aguardando a ativação</dd></>)}
               <dt>Responsável</dt><dd>{responsible ? `${responsible.name}${account.responsible ? ' (você)' : ''}` : '—'}</dd>
             </dl>
-            <p className="subtle" style={{ marginTop: 12 }}>O plano e a assinatura são da conta e valem para todas as clínicas dela.</p>
+            <p className="subtle" style={{ marginTop: 12 }}>O plano e a assinatura são da conta e valem para todas as unidades.</p>
             {planRequired && (
               <p className="muted" style={{ marginTop: 8 }}>
                 {account.responsible ? 'Escolha o plano para começar o teste grátis.' : 'Quem responde pela assinatura escolhe o plano.'}{' '}
-                Até lá, nada é gravado nas clínicas.
+                Até lá, nada é gravado nas unidades.
               </p>
             )}
             {account.billingStatus === 'suspended' && !planRequired && (
               <p className="muted" style={{ marginTop: 8 }}>
-                A conta está em somente leitura. Nenhum dado foi apagado: a consulta, o suporte e a exportação de cada clínica continuam disponíveis.
+                A conta está em somente leitura. Nenhum dado foi apagado: a consulta, o suporte e a exportação de cada unidade continuam disponíveis.
               </p>
             )}
             <div className="row wrap" style={{ marginTop: 12 }}>
@@ -117,7 +117,7 @@ export function WorkspaceOverviewPage() {
                 : account.billingStatus !== 'active' && account.responsible && !account.subscriptionRequested
                   ? <Link className="btn btn-sm btn-primary" to="/workspace/plano">Assinar agora</Link>
                   : <Link className="btn btn-sm" to="/workspace/plano">Plano e assinatura</Link>}
-              {clinics[0] && <Link className="btn btn-sm btn-ghost" to={`/workspace/clinicas/${clinics[0].id}/exportar`}>Exportar os dados</Link>}
+              {clinics[0] && <Link className="btn btn-sm btn-ghost" to={`/workspace/unidades/${clinics[0].id}/exportar`}>Exportar os dados</Link>}
             </div>
           </Card>
           <Card title={`Masters (${masters.length})`} actions={<Link to="/workspace/masters">Gerenciar</Link>}>

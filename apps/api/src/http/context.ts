@@ -97,7 +97,7 @@ export async function loadAuth(req: FastifyRequest): Promise<void> {
 
   const header = req.headers[MANAGED_CLINIC_HEADER];
   const managed = typeof header === 'string' && header !== '' ? header : null;
-  if (managed && !UUID.test(managed)) throw badRequest('Clínica inválida');
+  if (managed && !UUID.test(managed)) throw badRequest('Unidade inválida');
   const clinicId = managed ?? session.clinic_id;
 
   const ctx = await withTenant({ userId: session.user_id, clinicId }, async (db) => {
@@ -121,7 +121,7 @@ export async function loadAuth(req: FastifyRequest): Promise<void> {
     return { clinic, pendingLegal };
   });
 
-  if (managed && !ctx.clinic?.master) throw forbidden('Você não administra esta clínica');
+  if (managed && !ctx.clinic?.master) throw forbidden('Você não administra esta unidade');
   const c = ctx.clinic && (managed ? ctx.clinic.master : ctx.clinic.member) ? ctx.clinic : null;
   const state = c ? accountState(c) : null;
   const status: BillingStatus | null = state?.status ?? null;
@@ -177,7 +177,7 @@ export const requireTerms: Guard = async (req) => {
  */
 export const requireClinic: Guard = async (req) => {
   if (!req.auth?.clinicId) {
-    throw new HttpError(409, 'CLINIC_REQUIRED', 'Selecione um consultório');
+    throw new HttpError(409, 'CLINIC_REQUIRED', 'Selecione uma unidade');
   }
 };
 
@@ -215,7 +215,7 @@ export const requireWritable: Guard = async (req) => {
     throw new HttpError(402, 'SUBSCRIPTION_CANCELED',
       'A assinatura foi cancelada. Os dados continuam disponíveis para consulta e exportação; para voltar a usar, quem responde pela conta assina de novo no Workspace.');
   }
-  throw new HttpError(402, 'CLINIC_SUSPENDED', 'Consultório suspenso por inadimplência: somente leitura e exportação');
+  throw new HttpError(402, 'CLINIC_SUSPENDED', 'Clínica suspensa por inadimplência: somente leitura e exportação');
 };
 
 export const authed = [requireSession, requireMfa, requireTerms] as preHandlerHookHandler[];

@@ -4,7 +4,7 @@ import { api } from './api';
 interface Managed {
   /** Clínica administrada pelo Workspace; null = a clínica da sessão (Sistema). */
   clinicId: string | null;
-  /** Início dos endereços de tela: '' no Sistema, '/workspace/clinicas/<id>' no Workspace. */
+  /** Início dos endereços de tela: '' no Sistema, '/workspace/unidades/<id>' no Workspace. */
   base: string;
 }
 
@@ -16,7 +16,7 @@ const Ctx = createContext<Managed>({ clinicId: null, base: '' });
  * chamada se a pessoa é Master da conta daquela clínica.
  */
 export function ManagedClinic({ clinicId, children }: { clinicId: string; children: ReactNode }) {
-  const value = useMemo(() => ({ clinicId, base: `/workspace/clinicas/${clinicId}` }), [clinicId]);
+  const value = useMemo(() => ({ clinicId, base: `/workspace/unidades/${clinicId}` }), [clinicId]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

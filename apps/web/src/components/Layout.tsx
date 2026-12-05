@@ -100,7 +100,7 @@ export function Layout() {
         { to: '/configuracoes', icon: 'settings', label: 'Configurações' },
         { to: '/configuracoes/aparencia', icon: 'palette', label: 'Aparência' },
       ]}
-      actions={me.clinics.length > 1 ? [{ icon: 'swap', label: 'Trocar consultório', onClick: switchClinic }] : []}
+      actions={me.clinics.length > 1 ? [{ icon: 'swap', label: 'Trocar unidade', onClick: switchClinic }] : []}
       user={{ name: me.user.name, detail: me.user.cro ?? me.user.email, role: `${roleText} · ${clinicName}` }}
       search={showSearch ? (variant) => (variant === 'nav' ? searchForm(' topnav-search', 'Buscar paciente') : searchForm()) : undefined}
       searchShortcut={showSearch && (
@@ -114,7 +114,7 @@ export function Layout() {
           <div className="notice-bar warning" role="status">
             <Icon name="info" size={16} />
             {cur.master
-              ? <><span><strong>Escolha o plano da conta.</strong> Até lá, o consultório fica só para consulta.</span>
+              ? <><span><strong>Escolha o plano da conta.</strong> Até lá, a unidade fica só para consulta.</span>
                   <span className="spacer" /><NavLink to="/workspace/plano">Escolher o plano</NavLink></>
               : <span><strong>A assinatura desta clínica não está ativa.</strong> Fale com o responsável.</span>}
           </div>
@@ -139,7 +139,7 @@ export function Layout() {
         {suspended && !trialEnded && !planRequired && !canceled && (
           <div className="notice-bar danger" role="alert">
             <Icon name="lock" size={16} />
-            <span><strong>Consultório suspenso por inadimplência.</strong> Acesso somente leitura; a exportação e o suporte continuam disponíveis.</span>
+            <span><strong>Clínica suspensa por inadimplência.</strong> Acesso somente leitura; a exportação e o suporte continuam disponíveis.</span>
           </div>
         )}
         {trialEnding && (
