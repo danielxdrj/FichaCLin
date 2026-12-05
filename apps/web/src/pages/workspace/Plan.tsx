@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { api, post } from '../../lib/api';
+import { api, post, put } from '../../lib/api';
 import { formatDate, formatDateTime, PLAN_LABEL } from '../../lib/format';
 import { formatPrice, planFromSearch, usePlanCatalog, type PlanCatalog, type PlanKey } from '../../lib/plans';
 import { useSession } from '../../lib/session';
 import { useWorkspace } from '../../components/WorkspaceLayout';
+import { addressLine, BillingProfileFields, CardFields, emptyCard, formatDocument, useBankChallenge, type BillingProfile } from '../../components/Billing';
+import { isValidDocument } from '../../lib/mask';
+import { BRAND_LABEL, tokenizeCard, usePaymentsConfig, type CardForm } from '../../lib/payments';
 import { Icon } from '../../components/Icon';
 import { Button, Card, ConfirmDialog, ErrorAlert, Field, Modal, PageHead, PasswordInput, Skeleton, Textarea, useToast } from '../../components/ui';
 
@@ -25,13 +28,26 @@ interface Subscription {
   /** Plano menor agendado para o ciclo seguinte. */
   pendingPlan: string | null;
   cancelAtPeriodEnd: boolean;
-  /** Pedido de assinatura em aberto, à espera da ativação pela equipe do Fichaclin. */
-  request: { plan: string; at: string } | null;
   clinics: number;
   includedClinics: number;
   /** `complete: false` = há clínica adicional com valor a combinar. */
   monthly: { planCents: number; extraClinics: number; extraClinicUnitCents: number | null; totalCents: number; complete: boolean } | null;
   events: BillingEvent[];
+}
+
+interface Invoice {
+  id: string; number: number; kind: string; plan: string | null; description: string; amountCents: number;
+  status: 'open' | 'paid' | 'failed' | 'uncollectible' | 'void'; dueAt: string; paidAt: string | null; attempts: number;
+  nextAttemptAt: string | null; lastError: string | null; periodStart: string | null; periodEnd: string | null;
+}
+/** Forma de pagamento, dados de cobrança e faturas (GET /api/workspace/accounts/:id/billing). */
+interface Billing {
+  collection: 'card' | 'manual';
+  retryDays: number[];
+  profile: BillingProfile | null;
+  suggestion: BillingProfile | null;
+  card: { brand: string; last4: string; expMonth: number; expYear: number; holderName: string; since: string } | null;
+  invoices: Invoice[];
 }
 
 const label = (plan: string | null | undefined) => (plan ? PLAN_LABEL[plan] ?? plan : '');
@@ -60,6 +76,11 @@ function describeEvent(e: BillingEvent): { text: string; note?: string; value: s
     case 'cancel_undone': return { text: 'Cancelamento desfeito', value };
     case 'canceled': return { text: 'Assinatura encerrada', value };
     case 'payment_recorded': return { text: 'Pagamento recebido', note: e.details?.reference ? String(e.details.reference) : undefined, value };
+    case 'payment_method_changed': return { text: `Cartão cadastrado: ${BRAND_LABEL[e.details?.brand] ?? 'cartão'} final ${e.details?.last4 ?? ''}`, value };
+    case 'payment_succeeded': return { text: 'Pagamento aprovado no cartão', note: e.details?.description ? `Fatura ${e.details.invoice}: ${e.details.description}` : undefined, value };
+    case 'payment_failed': return { text: 'Pagamento recusado', note: [e.details?.invoice && `Fatura ${e.details.invoice}`, e.details?.reason].filter(Boolean).join(' · ') || undefined, value };
+    case 'suspended_nonpayment': return { text: 'Conta suspensa por falta de pagamento', note: 'Somente leitura até o pagamento', value };
+    case 'reactivated': return { text: 'Pagamento regularizado: conta reativada', value };
     default: return { text: e.kind, value };
   }
 }
@@ -72,8 +93,9 @@ function describeEvent(e: BillingEvent): { text: string; note?: string; value: s
  *   o menor, no ciclo seguinte) e cancelamento (vale até o fim do período pago).
  * Cada cartão abre com um clique e mostra, item por item, o que o plano inclui. Quem já tem plano vê no outro
  * cartão "Migrar para este plano"; na ida para o plano menor a confirmação pergunta o motivo (opcional).
- * Ainda não há meio de pagamento integrado: "Assinar agora" envia o pedido e a equipe do Fichaclin combina o
- * pagamento. As mudanças são de quem responde pela assinatura; os outros Masters só consultam.
+ * "Assinar" leva ao pagamento no cartão (/workspace/plano/assinar). Com a assinatura no cartão, a página mostra a
+ * forma de pagamento (trocar o cartão), os dados de cobrança e as faturas. As mudanças são de quem responde pela
+ * assinatura; os outros Masters só consultam.
  */
 export function WorkspacePlanPage() {
   const { accountId, overview, reload } = useWorkspace();
@@ -86,17 +108,21 @@ export function WorkspacePlanPage() {
   const [loadError, setLoadError] = useState<unknown>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [subscribing, setSubscribing] = useState<PlanKey | null>(null);
   const [changing, setChanging] = useState<PlanKey | null>(null);
   const [why, setWhy] = useState<{ reason: string; note: string }>({ reason: '', note: '' });
   // Cartões abertos (com o detalhe de cada item à mostra).
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [canceling, setCanceling] = useState(false);
+  const [billing, setBilling] = useState<Billing | null>(null);
+  const [cardOpen, setCardOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const base = `/workspace/accounts/${accountId}`;
 
   const load = useCallback(async () => {
     try {
-      setSub(await api<Subscription>(`${base}/subscription`));
+      const [s1, b1] = await Promise.all([api<Subscription>(`${base}/subscription`), api<Billing>(`${base}/billing`)]);
+      setSub(s1);
+      setBilling(b1);
       setLoadError(null);
     } catch (err) {
       setLoadError(err);
@@ -104,11 +130,12 @@ export function WorkspacePlanPage() {
   }, [base]);
   useEffect(() => {
     setSub(null);
+    setBilling(null);
     load();
   }, [load]);
 
-  // Botão "Assinar" do site (ou do cadastro da clínica): chega com ?plano=…&assinar=1. Conta sem unidade vai
-  // primeiro ao cadastro da clínica; as demais veem a confirmação (uma vez).
+  // Botão "Assinar" do site: chega com ?plano=…&assinar=1. Conta sem unidade vai primeiro ao cadastro da
+  // clínica; as demais, direto ao pagamento.
   const asked = useRef(false);
   const noUnit = overview.clinics.length === 0;
   useEffect(() => {
@@ -116,12 +143,12 @@ export function WorkspacePlanPage() {
     const plan = planFromSearch(search);
     if (!plan || new URLSearchParams(search).get('assinar') !== '1') return;
     asked.current = true;
-    if (!sub.responsible || sub.billingStatus === 'active' || sub.request?.plan === plan) return;
-    if (noUnit && sub.suspensionReason === 'plan_required') navigate(`/workspace/clinica/cadastro?plano=${plan}&modo=assinar`, { replace: true });
-    else setSubscribing(plan);
+    if (!sub.responsible || sub.billingStatus === 'active' || sub.suspensionReason === 'nonpayment') return;
+    if (noUnit) navigate(`/workspace/clinica/cadastro?plano=${plan}&modo=assinar`, { replace: true });
+    else navigate(`/workspace/plano/assinar?plano=${plan}`, { replace: true });
   }, [sub, search, noUnit, navigate]);
 
-  if (!catalog || !sub) {
+  if (!catalog || !sub || !billing) {
     const failed = catalogError ?? loadError;
     return failed ? <ErrorAlert error={failed} /> : <Skeleton lines={8} />;
   }
@@ -133,7 +160,11 @@ export function WorkspacePlanPage() {
   const inTrial = sub.billingStatus === 'trial';
   const active = sub.billingStatus === 'active';
   const ended = sub.billingStatus === 'suspended' && (sub.suspensionReason === 'trial_expired' || sub.suspensionReason === 'canceled');
-  const blocked = sub.billingStatus === 'suspended' && !pending && !ended;
+  const nonpayment = sub.billingStatus === 'suspended' && sub.suspensionReason === 'nonpayment';
+  const blocked = sub.billingStatus === 'suspended' && !pending && !ended && !nonpayment;
+  const failedInvoice = billing.invoices.find((i) => i.status === 'failed');
+  const canChangeCard = sub.responsible && (active || nonpayment);
+  const checkout = (key: PlanKey) => navigate(`/workspace/plano/assinar?plano=${key}`);
   const suggested = pending ? planFromSearch(search) : null;
   const price = (key: string | null) => catalog.plans.find((p) => p.key === key)?.monthlyPriceCents ?? 0;
   const days = sub.trialDaysLeft;
@@ -163,22 +194,17 @@ export function WorkspacePlanPage() {
     return `Teste grátis do plano ${label(plan)} iniciado`;
   }).then((ok) => { if (ok) navigate('/workspace'); });
 
-  const subscribe = (plan: PlanKey) => run(`subscribe:${plan}`, async () => {
-    await post(`${base}/subscription/request`, { plan });
-    return 'Pedido de assinatura enviado';
-  }).then((ok) => {
-    setSubscribing(null);
-    if (ok && search) navigate('/workspace/plano', { replace: true });
-  });
-
   const askChange = (plan: PlanKey) => { setWhy({ reason: '', note: '' }); setChanging(plan); };
   const changePlan = (plan: PlanKey) => run(`plan:${plan}`, async () => {
     // O motivo só acompanha a ida para o plano menor, e só se a pessoa respondeu.
     const reason = price(plan) < price(sub!.plan) ? { ...(why.reason ? { reason: why.reason } : {}), ...(why.note.trim() ? { reasonNote: why.note.trim() } : {}) } : {};
-    const r = await post<{ effect: 'immediate' | 'next_cycle' | 'kept'; amountCents: number | null; effectiveAt: string }>(`${base}/subscription/plan`, { plan, ...reason });
+    const r = await post<{ effect: 'immediate' | 'next_cycle' | 'kept'; amountCents: number | null; effectiveAt: string; charge: { outcome: string; reason: string | null } | null }>(`${base}/subscription/plan`, { plan, ...reason });
     if (r.effect === 'kept') return `A conta continua no plano ${label(plan)}`;
     if (r.effect === 'next_cycle') return `Plano ${label(plan)} a partir de ${formatDate(r.effectiveAt)}`;
-    return r.amountCents ? `Plano ${label(plan)} ativo. Proporcional deste ciclo: ${formatPrice(r.amountCents)}` : `Plano ${label(plan)} ativo`;
+    if (!r.amountCents) return `Plano ${label(plan)} ativo`;
+    const charged = r.charge?.outcome === 'paid' ? ', cobrado no cartão'
+      : r.charge && r.charge.outcome !== 'pending' ? '. O cartão recusou: nova tentativa automática' : '';
+    return `Plano ${label(plan)} ativo. Proporcional deste ciclo: ${formatPrice(r.amountCents)}${charged}`;
   }).then(() => setChanging(null));
 
   const resume = () => run('resume', async () => {
@@ -188,11 +214,10 @@ export function WorkspacePlanPage() {
 
   /** O que o cartão de cada plano oferece, conforme a situação da conta. */
   function actions(key: PlanKey): ReactNode {
-    if (!sub!.responsible || blocked) return null;
+    if (!sub!.responsible || blocked || nonpayment) return null;
     const current = sub!.plan === key;
-    const canSubscribe = sub!.request?.plan !== key;
-    const subscribeButton = (primary: boolean) => canSubscribe && (
-      <Button variant={primary ? 'primary' : 'default'} disabled={busy !== null} onClick={() => setSubscribing(key)}>Assinar agora</Button>
+    const subscribeButton = (primary: boolean) => (
+      <Button variant={primary ? 'primary' : 'default'} disabled={busy !== null} onClick={() => checkout(key)}>Assinar agora</Button>
     );
     if (pending) {
       // Conta nova (sem unidade): os dois caminhos passam pelo cadastro da clínica.
@@ -200,7 +225,7 @@ export function WorkspacePlanPage() {
       return (
         <>
           <Button variant={suggested === key || (!suggested && key === 'max') ? 'primary' : 'default'} disabled={busy !== null}
-            onClick={() => (noUnit ? register('assinar')() : setSubscribing(key))}>
+            onClick={() => (noUnit ? register('assinar')() : checkout(key))}>
             Assinar
           </Button>
           <Button variant="ghost" className="plan-trial" busy={busy === `trial:${key}`} busyLabel="Iniciando o teste…" disabled={busy !== null}
@@ -233,7 +258,7 @@ export function WorkspacePlanPage() {
       <PageHead title={pending ? 'Escolha o seu plano' : 'Plano e assinatura'}
         subtitle={pending
           ? noUnit
-            ? `Assine direto ou teste ${catalog.trialDays} dias grátis, sem cartão. Em seguida, você cadastra a clínica. O plano vale para todas as unidades.`
+            ? `Assine no cartão ou teste ${catalog.trialDays} dias grátis, sem cartão. Em seguida, você cadastra a clínica. O plano vale para todas as unidades.`
             : `Comece com ${catalog.trialDays} dias grátis, sem cartão. O plano vale para todas as unidades da clínica.`
           : 'O plano e a assinatura são da conta e valem para todas as unidades.'} />
       <div className="stack" style={{ gap: 20 }}>
@@ -246,13 +271,26 @@ export function WorkspacePlanPage() {
             </span>
           </div>
         )}
-        {sub.request && (
-          <div className="alert success" role="status">
-            <Icon name="checkCircle" size={16} />
+        {nonpayment && (
+          <div className="alert danger" role="alert">
+            <Icon name="lock" size={16} />
             <span>
-              <strong>Pedido de assinatura do plano {label(sub.request.plan)} enviado</strong> em {formatDateTime(sub.request.at)}.
-              A equipe do Fichaclin entra em contato com quem responde pela assinatura para combinar o pagamento; nada é cobrado por aqui.
-              {inTrial ? ' Até a ativação, o teste grátis continua normalmente.' : ' A conta volta a gravar assim que a assinatura for ativada.'}
+              <strong>Conta suspensa por falta de pagamento</strong> e em somente leitura. Nenhum dado foi apagado.{' '}
+              {sub.responsible
+                ? <>Troque o cartão: a fatura em aberto é cobrada na hora e a conta volta a gravar. <button type="button" className="btn-link" onClick={() => setCardOpen(true)}>Trocar o cartão</button></>
+                : <>Quem regulariza é quem responde pela assinatura{responsibleName ? ` (${responsibleName})` : ''}.</>}
+            </span>
+          </div>
+        )}
+        {!nonpayment && failedInvoice && (
+          <div className="alert warning" role="alert">
+            <Icon name="alert" size={16} />
+            <span>
+              <strong>Pagamento recusado</strong> ({failedInvoice.description}, {formatPrice(failedInvoice.amountCents)}).
+              {failedInvoice.nextAttemptAt && ` Nova tentativa automática em ${formatDate(failedInvoice.nextAttemptAt)}.`}
+              {sub.responsible
+                ? <> Para pagar agora, <button type="button" className="btn-link" onClick={() => setCardOpen(true)}>troque o cartão</button>.</>
+                : ' Avise quem responde pela assinatura.'}
             </span>
           </div>
         )}
@@ -261,7 +299,7 @@ export function WorkspacePlanPage() {
             <Icon name="clock" size={16} />
             <span>
               Teste grátis do plano {label(sub.plan)}: {trialText}, até {formatDateTime(sub.trialEndsAt)}.
-              {sub.responsible && !sub.request && ' Assine quando quiser: os dias de teste que faltarem são mantidos.'}
+              {sub.responsible && ' Assine quando quiser: os dias de teste que faltarem são mantidos e a primeira cobrança é no fim do teste.'}
             </span>
           </div>
         )}
@@ -286,7 +324,7 @@ export function WorkspacePlanPage() {
             <span>
               {sub.suspensionReason === 'canceled' ? 'A assinatura foi cancelada' : 'O teste grátis terminou'} e a conta está em somente leitura.
               Nenhum dado foi apagado: a consulta e a exportação continuam disponíveis.
-              {sub.responsible && !sub.request && ' Para voltar a usar, assine um dos planos abaixo.'}
+              {sub.responsible && ' Para voltar a usar, assine um dos planos abaixo.'}
             </span>
           </div>
         )}
@@ -353,7 +391,8 @@ export function WorkspacePlanPage() {
                 <dt>Situação</dt>
                 <dd>{active ? (sub.cancelAtPeriodEnd ? 'Ativa, com cancelamento pedido' : 'Ativa')
                   : inTrial ? 'Teste grátis' : sub.suspensionReason === 'canceled' ? 'Cancelada (somente leitura)'
-                  : sub.suspensionReason === 'trial_expired' ? 'Teste encerrado (somente leitura)' : 'Suspensa (somente leitura)'}</dd>
+                  : sub.suspensionReason === 'trial_expired' ? 'Teste encerrado (somente leitura)'
+                  : nonpayment ? 'Suspensa por falta de pagamento (somente leitura)' : 'Suspensa (somente leitura)'}</dd>
                 <dt>Valor mensal</dt>
                 <dd>
                   {formatPrice(sub.monthly.totalCents)}
@@ -363,10 +402,20 @@ export function WorkspacePlanPage() {
                 </dd>
                 <dt>Unidades</dt>
                 <dd>{sub.clinics} ({sub.includedClinics === 1 ? '1 incluída' : `${sub.includedClinics} incluídas`} no plano)</dd>
-                {active && sub.period && (
+                {active && sub.period && new Date(sub.period.start).getTime() > Date.now() && (
+                  // Assinou durante o teste: o teste segue até o início do primeiro período pago.
+                  <>
+                    <dt>Teste grátis até</dt><dd>{formatDateTime(sub.period.start)}</dd>
+                    <dt>{sub.cancelAtPeriodEnd ? 'Termina em' : 'Primeira cobrança'}</dt>
+                    <dd>{sub.cancelAtPeriodEnd ? formatDate(sub.period.end)
+                      : `${formatDate(sub.period.start)}${billing.card ? `, no cartão final ${billing.card.last4}` : ''}`}</dd>
+                  </>
+                )}
+                {active && sub.period && new Date(sub.period.start).getTime() <= Date.now() && (
                   <>
                     <dt>Período atual</dt><dd>{formatDate(sub.period.start)} a {formatDate(sub.period.end)}</dd>
-                    <dt>{sub.cancelAtPeriodEnd ? 'Termina em' : 'Próxima renovação'}</dt><dd>{formatDate(sub.period.end)}</dd>
+                    <dt>{sub.cancelAtPeriodEnd ? 'Termina em' : 'Próxima renovação'}</dt>
+                    <dd>{formatDate(sub.period.end)}{!sub.cancelAtPeriodEnd && billing.collection === 'card' && billing.card ? `, cobrada no cartão final ${billing.card.last4}` : ''}</dd>
                   </>
                 )}
                 {inTrial && sub.trialEndsAt && (<><dt>Teste grátis até</dt><dd>{formatDateTime(sub.trialEndsAt)}</dd></>)}
@@ -380,6 +429,53 @@ export function WorkspacePlanPage() {
                 </div>
               )}
             </Card>
+            {(billing.collection === 'card' || billing.card || billing.profile) && (
+              <>
+                <Card title="Forma de pagamento"
+                  actions={canChangeCard && <Button size="sm" icon="card" onClick={() => setCardOpen(true)}>Trocar o cartão</Button>}>
+                  {billing.card ? (
+                    <dl className="kv">
+                      <dt>Cartão</dt><dd>{BRAND_LABEL[billing.card.brand] ?? billing.card.brand} final {billing.card.last4}</dd>
+                      <dt>Validade</dt><dd>{String(billing.card.expMonth).padStart(2, '0')}/{billing.card.expYear}</dd>
+                      <dt>Titular</dt><dd>{billing.card.holderName}</dd>
+                      <dt>Cobrança</dt><dd>Automática, todo mês. Se o cartão recusar, novas tentativas em {billing.retryDays.join(', ')} dias.</dd>
+                    </dl>
+                  ) : <p className="subtle">Nenhum cartão cadastrado.</p>}
+                </Card>
+                <Card title="Dados de cobrança"
+                  actions={sub.responsible && <Button size="sm" icon="edit" onClick={() => setProfileOpen(true)}>Editar</Button>}>
+                  {billing.profile ? (
+                    <dl className="kv">
+                      <dt>Titular</dt><dd>{billing.profile.name}</dd>
+                      <dt>{billing.profile.document.length === 14 ? 'CNPJ' : 'CPF'}</dt><dd>{formatDocument(billing.profile.document)}</dd>
+                      <dt>E-mail</dt><dd>{billing.profile.email}</dd>
+                      <dt>Telefone</dt><dd>{billing.profile.phone}</dd>
+                      <dt>Endereço</dt><dd>{addressLine(billing.profile.address) || '—'}</dd>
+                    </dl>
+                  ) : <p className="subtle">Ainda não preenchidos.</p>}
+                </Card>
+                <Card title="Faturas" bodyClass="">
+                  {billing.invoices.length === 0 ? <p className="subtle panel-pad">Nenhuma fatura ainda.</p> : (
+                    <div className="table-wrap">
+                      <table className="table" aria-label="Faturas">
+                        <thead><tr><th>Nº</th><th>Descrição</th><th>Vencimento</th><th className="num">Valor</th><th>Situação</th></tr></thead>
+                        <tbody>
+                          {billing.invoices.map((i) => (
+                            <tr key={i.id}>
+                              <td>{i.number}</td>
+                              <td>{i.description}{i.periodStart && i.periodEnd && <div className="subtle">{formatDate(i.periodStart)} a {formatDate(i.periodEnd)}</div>}</td>
+                              <td style={{ whiteSpace: 'nowrap' }}>{formatDate(i.dueAt)}</td>
+                              <td className="num" style={{ whiteSpace: 'nowrap' }}>{formatPrice(i.amountCents)}</td>
+                              <td><InvoiceStatus i={i} /></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </Card>
+              </>
+            )}
             <Card title="Histórico" bodyClass="">
               {sub.events.length === 0 ? <p className="subtle panel-pad">Nada registrado ainda.</p> : (
                 <div className="table-wrap">
@@ -410,9 +506,11 @@ export function WorkspacePlanPage() {
               <dt>Teste grátis</dt>
               <dd>{catalog.trialDays} dias, sem cartão, uma vez por conta. Se terminar sem assinatura, a conta fica somente leitura: nada é apagado e a exportação continua disponível.</dd>
               <dt>Assinatura</dt>
-              <dd>Mensal. Ao assinar, a equipe do Fichaclin combina o pagamento com quem responde pela conta. Quem assina durante o teste não perde os dias que faltam.</dd>
+              <dd>Mensal, no cartão de crédito, com cobrança automática. Quem assina durante o teste não perde os dias que faltam: o cartão é verificado na hora e a primeira cobrança é no fim do teste.</dd>
+              <dt>Pagamento recusado</dt>
+              <dd>Novas tentativas automáticas 1, 3 e 7 dias depois. Sem pagamento, a conta fica somente leitura até a troca do cartão; nada é apagado.</dd>
               <dt>Troca de plano</dt>
-              <dd>Para o plano maior vale na hora, com a diferença proporcional aos dias que faltam no ciclo. Para o menor, vale no ciclo seguinte.</dd>
+              <dd>Para o plano maior vale na hora, com a diferença proporcional aos dias que faltam no ciclo, cobrada no cartão. Para o menor, vale no ciclo seguinte.</dd>
               <dt>Unidades</dt>
               <dd>
                 {catalog.includedClinics === 1 ? '1 unidade incluída' : `${catalog.includedClinics} unidades incluídas`}. Unidade adicional:{' '}
@@ -425,18 +523,21 @@ export function WorkspacePlanPage() {
         </div>
       </div>
 
-      {subscribing && (
-        <ConfirmDialog title={`Assinar o plano ${label(subscribing)}`} confirmLabel="Enviar pedido de assinatura" busy={busy === `subscribe:${subscribing}`}
-          onCancel={() => setSubscribing(null)} onConfirm={() => subscribe(subscribing)}
-          message={<div className="stack" style={{ gap: 10 }}>
-            <p><strong>{formatPrice(price(subscribing))} por mês.</strong></p>
-            <p>O pedido vai para a equipe do Fichaclin, que entra em contato pelo seu e-mail ({me?.user.email}) para combinar o pagamento. Nada é cobrado agora.</p>
-            <p>
-              {pending ? `Você já pode usar o sistema: o teste grátis de ${catalog.trialDays} dias começa agora, e a assinatura passa a valer depois dele.`
-                : inTrial ? 'Os dias de teste que faltam são mantidos: a assinatura passa a valer no fim do teste.'
-                : 'A conta volta a gravar assim que a assinatura for ativada.'}
-            </p>
-          </div>} />
+      {cardOpen && (
+        <CardModal base={base} onClose={() => setCardOpen(false)}
+          onDone={async (r) => {
+            setCardOpen(false);
+            await Promise.all([load(), reload(), refresh()]);
+            toast.show(r.retried === 0 ? 'Cartão trocado' : r.paid === r.retried ? 'Cartão trocado e pagamento aprovado' : 'Cartão trocado, mas o pagamento em aberto foi recusado');
+          }} />
+      )}
+      {profileOpen && (
+        <ProfileModal base={base} initial={billing.profile ?? billing.suggestion} onClose={() => setProfileOpen(false)}
+          onDone={async () => {
+            setProfileOpen(false);
+            await load();
+            toast.show('Dados de cobrança salvos');
+          }} />
       )}
       {changing && (
         <ConfirmDialog title={`Deseja migrar para o plano ${label(changing)}?`} confirmLabel="Sim, migrar" busy={busy === `plan:${changing}`}
@@ -534,6 +635,96 @@ function CancelModal({ base, endsAt, onClose, onDone }: { base: string; endsAt: 
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button type="button" className="btn" onClick={onClose}>Voltar</button>
           <Button type="submit" variant="danger" busy={busy} busyLabel="Cancelando…">Cancelar a assinatura</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Situação de uma fatura, em palavras. */
+function InvoiceStatus({ i }: { i: Invoice }) {
+  switch (i.status) {
+    case 'paid': return <span className="tag success">Paga{i.paidAt ? ` em ${formatDate(i.paidAt)}` : ''}</span>;
+    case 'open': return <span className="tag info">{new Date(i.dueAt).getTime() > Date.now() ? 'A vencer' : 'Em processamento'}</span>;
+    case 'failed': return (
+      <>
+        <span className="tag warning">Recusada</span>
+        {i.nextAttemptAt && <div className="subtle">Nova tentativa em {formatDate(i.nextAttemptAt)}</div>}
+      </>
+    );
+    case 'uncollectible': return <span className="tag danger">Não paga</span>;
+    default: return <span className="tag">Cancelada</span>;
+  }
+}
+
+/** Trocar o cartão: verificação do cartão novo (com a autenticação do banco, se vier) e nova cobrança do que está em aberto. */
+function CardModal({ base, onClose, onDone }: { base: string; onClose: () => void; onDone: (r: { retried: number; paid: number }) => void }) {
+  const { config, error: configError } = usePaymentsConfig();
+  const { send, dialog } = useBankChallenge(base);
+  const [card, setCard] = useState<CardForm>(emptyCard);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!config) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const t = await tokenizeCard(config, card);
+      onDone(await send<{ retried: number; paid: number }>(`${base}/payment-method`, { card: { token: t.token, holderName: t.holderName } }));
+    } catch (err) {
+      setError(err);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <Modal title="Trocar o cartão" onClose={onClose} closeOnBackdrop={false} wide>
+        <form className="stack" onSubmit={submit}>
+          <p className="muted">O cartão novo é verificado sem cobrança e passa a ser usado nas próximas mensalidades. Se houver pagamento em aberto, ele é cobrado na hora.</p>
+          {configError ? <ErrorAlert error={configError} /> : !config ? <Skeleton lines={4} /> : <CardFields value={card} onChange={setCard} config={config} />}
+          <ErrorAlert error={error} />
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn" onClick={onClose}>Voltar</button>
+            <Button type="submit" variant="primary" icon="lock" busy={busy} busyLabel="Verificando…" disabled={!config}>Salvar o cartão</Button>
+          </div>
+        </form>
+      </Modal>
+      {dialog}
+    </>
+  );
+}
+
+/** Editar os dados de cobrança (titular). */
+function ProfileModal({ base, initial, onClose, onDone }: { base: string; initial: BillingProfile | null; onClose: () => void; onDone: () => void }) {
+  const [p, setP] = useState<BillingProfile>(() => ({ name: '', document: '', email: '', phone: '', ...(initial ?? {}), address: { ...(initial?.address ?? {}) } }));
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!isValidDocument(p.document)) return setError(new Error('CPF ou CNPJ inválido. Confira os números.'));
+    setBusy(true);
+    try {
+      await put(`${base}/billing/profile`, p);
+      onDone();
+    } catch (err) {
+      setError(err);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title="Dados de cobrança" onClose={onClose} closeOnBackdrop={false} wide>
+      <form className="stack" onSubmit={submit}>
+        <BillingProfileFields p={p} onChange={setP} />
+        <ErrorAlert error={error} />
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button type="button" className="btn" onClick={onClose}>Voltar</button>
+          <Button type="submit" variant="primary" busy={busy} busyLabel="Salvando…">Salvar</Button>
         </div>
       </form>
     </Modal>

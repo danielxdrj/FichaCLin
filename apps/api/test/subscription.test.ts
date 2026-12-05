@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/server.js';
 import { closePool } from '../src/db/pool.js';
 import { runSubscriptionCycles } from '../src/services/jobs.js';
-import { setMailer, type MailMessage } from '../src/services/mailer.js';
+import { setMailer } from '../src/services/mailer.js';
 import { activateSubscription, listSubscriptionRequests, recordPayment } from '../src/services/subscription-admin.js';
 import { APP_URL, harness, OWNER_URL, type Session } from './helpers.js';
 
@@ -60,67 +60,12 @@ const url = (accountId: string, path: string) => `/api/workspace/accounts/${acco
 const auditCount = async (clinicId: string, action: string) =>
   (await owner.query('SELECT count(*)::int AS n FROM audit_log WHERE clinic_id = $1 AND action = $2', [clinicId, action])).rows[0].n as number;
 
-describe('"Assinar agora": pedido de assinatura', () => {
-  it('conta sem plano: o pedido define o plano, começa o teste e avisa a operação', async () => {
-    const { session, accountId, clinicId } = await contract({ cro: 'CRO-SP 71001' }, 'assinar.agora@dev.fichaclin.test', 'Consultório Assinar Agora');
-    const sent: MailMessage[] = [];
-    setMailer({ send: async (m) => void sent.push(m) });
-    process.env.CONTACT_EMAIL = 'operacao@dev.fichaclin.test';
-    try {
-      const r = await session.call('POST', url(accountId, 'request'), { plan: 'max' });
-      expect(r.status, JSON.stringify(r.body)).toBe(200);
-      expect(r.body).toEqual({ ok: true, plan: 'max', notified: true });
-      expect(sent).toHaveLength(1);
-      expect(sent[0].to).toBe('operacao@dev.fichaclin.test');
-      expect(sent[0].subject).toContain('plano Max');
-      expect(sent[0].text).toContain(accountId);
-      expect(sent[0].text).toContain('assinar.agora@dev.fichaclin.test');
-    } finally {
-      setMailer(null);
-      delete process.env.CONTACT_EMAIL;
-    }
-    // A conta já pode ser usada: recebeu o plano pedido e o teste de 7 dias.
-    expect((await session.call('GET', '/api/auth/me')).body.current).toMatchObject({ billingStatus: 'trial', plan: 'max', trialDaysLeft: 7 });
-    let s = await sub(session, accountId);
-    expect(s).toMatchObject({ plan: 'max', billingStatus: 'trial', responsible: true, period: null, pendingPlan: null, cancelAtPeriodEnd: false, clinics: 1 });
-    expect(s.request.plan).toBe('max');
-    expect(s.monthly).toEqual({ planCents: 14990, extraClinics: 0, extraClinicUnitCents: null, totalCents: 14990, complete: true });
-    expect(s.events.map((e: any) => e.kind)).toEqual(['subscription_requested']);
-    expect(s.events[0]).toMatchObject({ plan: 'max', amountCents: null, createdByName: 'Pessoa Fictícia' });
-
-    // Sem provedor de e-mail o pedido fica registrado do mesmo jeito. Pedir outro plano não muda o plano do teste.
-    const again = await session.call('POST', url(accountId, 'request'), { plan: 'simples' });
-    expect(again.body).toEqual({ ok: true, plan: 'simples', notified: false });
-    s = await sub(session, accountId);
-    expect(s.plan).toBe('max');
-    expect(s.request.plan).toBe('simples');
-    const pending = (await listSubscriptionRequests(owner)).find((p) => p.accountId === accountId);
-    expect(pending).toMatchObject({ accountName: 'Consultório Assinar Agora', plan: 'simples', ownerEmail: 'assinar.agora@dev.fichaclin.test' });
-    expect(await auditCount(clinicId, 'account.subscription_requested')).toBe(2);
-    expect((await owner.query('SELECT verify_audit_chain($1) AS b', [clinicId])).rows[0].b).toBeNull();
-    expect((await session.call('POST', url(accountId, 'request'), { plan: 'premium' })).status).toBe(400);
-  });
-
-  it('só quem responde pela assinatura pede; quem é de fora nem vê a conta', async () => {
-    const { session, accountId } = await contract({ plan: 'simples' }, 'pedido.dono@dev.fichaclin.test', 'Rede Pedido');
-    const outro = await otherMaster(accountId, 'pedido.outro@dev.fichaclin.test', 'Rede Pedido Outro');
-    expect((await outro.call('POST', url(accountId, 'request'), { plan: 'max' })).status).toBe(403);
-    // Outro Master vê a assinatura e o histórico, mas não mexe.
-    expect((await sub(outro, accountId)).responsible).toBe(false);
-    const estranho = await contract({ plan: 'simples' }, 'pedido.estranho@dev.fichaclin.test', 'Rede Pedido Estranha');
-    expect((await estranho.session.call('POST', url(accountId, 'request'), { plan: 'max' })).status).toBe(404);
-    expect((await estranho.session.call('GET', `/api/workspace/accounts/${accountId}/subscription`)).status).toBe(404);
-    expect((await sub(session, accountId)).request).toBeNull();
-  });
-});
-
 describe('Ativação pela operação', () => {
   it('quem assina durante o teste não perde os dias: o primeiro período começa no fim do teste', async () => {
     const { session, accountId, clinicId } = await contract({ plan: 'simples', cro: 'CRO-SP 71002' }, 'ativar@dev.fichaclin.test', 'Consultório Ativar');
-    expect((await session.call('POST', url(accountId, 'request'), { plan: 'max' })).status).toBe(200);
     const trialEnd = (await accountRow(accountId)).trial_ends_at as Date;
 
-    const act = await activateSubscription(owner, accountId);
+    const act = await activateSubscription(owner, accountId, { plan: 'max' });
     expect(act).toMatchObject({ accountName: 'Consultório Ativar', plan: 'max', amountCents: 14990, amountComplete: true });
     expect(isoOf(act.periodStart)).toBe(isoOf(trialEnd));
     const month = (await owner.query("SELECT $1::timestamptz + interval '1 month' AS d", [trialEnd])).rows[0].d;
@@ -129,14 +74,13 @@ describe('Ativação pela operação', () => {
     expect((await session.call('GET', '/api/auth/me')).body.current).toMatchObject({ billingStatus: 'active', suspensionReason: null, plan: 'max' });
     const s = await sub(session, accountId);
     expect(s).toMatchObject({ billingStatus: 'active', plan: 'max', request: null, period: { start: isoOf(trialEnd), end: isoOf(month) } });
-    expect(s.events.map((e: any) => e.kind)).toEqual(['cycle_charge', 'subscription_activated', 'subscription_requested']);
+    expect(s.events.map((e: any) => e.kind)).toEqual(['cycle_charge', 'subscription_activated']);
     expect(s.events[0]).toMatchObject({ plan: 'max', amountCents: 14990, periodStart: isoOf(trialEnd), periodEnd: isoOf(month), createdByName: null });
     expect(await auditCount(clinicId, 'account.subscription_activated')).toBe(1);
     expect((await owner.query('SELECT verify_audit_chain($1) AS b', [clinicId])).rows[0].b).toBeNull();
     expect((await listSubscriptionRequests(owner)).some((p) => p.accountId === accountId)).toBe(false);
 
     await expect(activateSubscription(owner, accountId)).rejects.toThrow(/já tem assinatura ativa/);
-    expect((await session.call('POST', url(accountId, 'request'), { plan: 'max' })).status).toBe(409);
 
     // Pagamento recebido fora do sistema fica no histórico.
     expect(await recordPayment(owner, accountId, 14990, 'PIX fictício de teste')).toBe('Consultório Ativar');
@@ -144,11 +88,10 @@ describe('Ativação pela operação', () => {
     await expect(recordPayment(owner, accountId, 0, 'PIX fictício de teste')).rejects.toThrow(/maior que zero/);
   });
 
-  it('teste vencido: pedir e ativar devolve a escrita, com o período contado de agora', async () => {
+  it('teste vencido: ativar devolve a escrita, com o período contado de agora', async () => {
     const { session, accountId } = await contract({ plan: 'simples', cro: 'CRO-SP 71003' }, 'ativar.vencido@dev.fichaclin.test', 'Consultório Ativar Vencido');
     await owner.query("UPDATE accounts SET trial_ends_at = now() - interval '1 day' WHERE id = $1", [accountId]);
     expect((await session.call('POST', '/api/patients', PATIENT)).body.code).toBe('TRIAL_EXPIRED');
-    expect((await session.call('POST', url(accountId, 'request'), { plan: 'simples' })).status).toBe(200);
     const act = await activateSubscription(owner, accountId);
     expect(act).toMatchObject({ plan: 'simples', amountCents: 8990 });
     expect(Math.abs(act.periodStart.getTime() - Date.now())).toBeLessThan(60_000);
@@ -291,7 +234,6 @@ describe('Cancelamento', () => {
     expect((await owner.query('SELECT verify_audit_chain($1) AS b', [clinicId])).rows[0].b).toBeNull();
 
     // Quem cancelou pode assinar de novo.
-    expect((await session.call('POST', url(accountId, 'request'), { plan: 'simples' })).status).toBe(200);
     await activateSubscription(owner, accountId);
     expect((await session.call('POST', '/api/patients', { ...PATIENT, fullName: 'Mais Um Paciente' })).status).toBe(201);
   });
@@ -340,7 +282,8 @@ describe('Histórico da assinatura', () => {
   it('só acrescenta: o papel da aplicação lê o da própria conta e não grava; nem o dono altera ou apaga', async () => {
     const { accountId } = await contract({ plan: 'simples' }, 'historico@dev.fichaclin.test', 'Rede Histórico');
     await activateSubscription(owner, accountId);
-    const estranho = await userId('pedido.estranho@dev.fichaclin.test');
+    await contract({ plan: 'simples' }, 'historico.estranho@dev.fichaclin.test', 'Rede Histórico Estranha');
+    const estranho = await userId('historico.estranho@dev.fichaclin.test');
     const dono = await userId('historico@dev.fichaclin.test');
     const db = new pg.Client({ connectionString: APP_URL });
     await db.connect();

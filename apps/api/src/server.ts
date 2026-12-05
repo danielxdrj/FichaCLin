@@ -25,6 +25,7 @@ import { readingRoutes } from './routes/readings.js';
 import { workspaceRoutes } from './routes/workspace.js';
 import { planRoutes } from './routes/plans.js';
 import { subscriptionRoutes } from './routes/subscription.js';
+import { billingRoutes } from './routes/billing.js';
 import { siteRoutes } from './routes/site.js';
 
 const HEALTH = '/api/health';
@@ -83,7 +84,9 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
     if (path === HEALTH) return;
     // Proteção contra CSRF: toda chamada à API (inclusive leitura) precisa deste cabeçalho, que um formulário,
     // link ou imagem de outro site não consegue enviar. Assim, nem a exportação pode ser disparada por um link externo.
-    const exempt = (req.method === 'GET' || req.method === 'HEAD') && HEADER_EXEMPT_GET.has(path);
+    const exempt = ((req.method === 'GET' || req.method === 'HEAD') && HEADER_EXEMPT_GET.has(path))
+      // Avisos do provedor de pagamento: vêm de fora do navegador; valem a assinatura do aviso (routes/billing.ts).
+      || (req.method === 'POST' && path.startsWith('/api/payments/webhooks/'));
     if (!exempt && req.method !== 'OPTIONS' && req.headers['x-fichaclin'] !== '1') {
       reply.code(403).send({ code: 'CSRF', message: 'Requisição sem cabeçalho de origem do aplicativo' });
       return reply;
@@ -150,6 +153,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   await app.register(workspaceRoutes);
   await app.register(planRoutes);
   await app.register(subscriptionRoutes);
+  await app.register(billingRoutes);
   await app.register(siteRoutes);
 
   return app;

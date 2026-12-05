@@ -1,19 +1,16 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { config } from '../config.js';
 import { auth, authed } from '../http/context.js';
+import { chargeInvoiceNow } from '../services/billing.js';
 import { conflict, forbidden } from '../http/errors.js';
-import { INCLUDED_CLINICS, isPlan, monthlyPrice, PLAN_CHANGE_REASONS, PLAN_LABEL, PLAN_PRICE_CENTS, PLANS, TRIAL_DAYS } from '../domain/entitlements.js';
-import { getMailer } from '../services/mailer.js';
+import { INCLUDED_CLINICS, isPlan, monthlyPrice, PLAN_CHANGE_REASONS, PLAN_LABEL, PLAN_PRICE_CENTS, PLANS } from '../domain/entitlements.js';
 import { rateLimit, RULES } from '../services/rate-limit.js';
 import { passwordInput } from './auth.js';
 import { assertWritable, auditAccount, clinicIds, confirmOwnPassword, inAccount } from './workspace.js';
 
 /**
- * Assinatura da conta (Workspace · Plano e assinatura), ainda sem meio de pagamento integrado.
+ * Assinatura da conta (Workspace · Plano e assinatura). Assinar e pagar ficam em routes/billing.ts (cartão).
  *
- * - "Assinar agora" registra o PEDIDO; a operação do Fichaclin combina o pagamento e ativa a conta
- *   (comando account:subscription). Nenhuma cobrança é feita por aqui.
  * - Trocar de plano, cancelar e desistir do cancelamento são de quem responde pela assinatura. O banco confere de
  *   novo em cada função (migração 018); aqui a conferência serve para a mensagem certa.
  * - Qualquer Master da conta vê a assinatura e o histórico.
@@ -22,34 +19,6 @@ import { assertWritable, auditAccount, clinicIds, confirmOwnPassword, inAccount 
 const planInput = z.enum(PLANS, { errorMap: () => ({ message: 'Escolha o plano Simples ou o Max' }) });
 const byUser = (req: FastifyRequest) => req.auth?.userId ?? null;
 const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
-
-/** Avisa a operação do pedido de assinatura. Só com provedor de e-mail e destino configurados; nunca simula. */
-async function notifyRequest(req: FastifyRequest, p: { accountId: string; accountName: string; plan: string; ownerName: string; ownerEmail: string }) {
-  const mailer = getMailer();
-  const to = config.contactEmail;
-  if (!mailer || !to) return false;
-  try {
-    await mailer.send({
-      to,
-      subject: `Pedido de assinatura: ${p.accountName} (plano ${isPlan(p.plan) ? PLAN_LABEL[p.plan] : p.plan})`,
-      text: [
-        'Um cliente pediu a assinatura pelo Workspace.',
-        '',
-        `Conta: ${p.accountName}`,
-        `Identificador da conta: ${p.accountId}`,
-        `Plano pedido: ${isPlan(p.plan) ? PLAN_LABEL[p.plan] : p.plan}`,
-        `Responsável pela assinatura: ${p.ownerName} <${p.ownerEmail}>`,
-        '',
-        'Depois de combinar o pagamento, ative a conta:',
-        `npm run account:subscription -- activate --account ${p.accountId}`,
-      ].join('\n'),
-    });
-    return true;
-  } catch (err) {
-    req.log.error({ err: (err as Error).message }, 'falha ao avisar a operação do pedido de assinatura');
-    return false;
-  }
-}
 
 export async function subscriptionRoutes(app: FastifyInstance) {
   // Situação da assinatura, valor mensal e histórico.
@@ -84,28 +53,6 @@ export async function subscriptionRoutes(app: FastifyInstance) {
     }),
   );
 
-  // "Assinar agora": registra o pedido de assinatura. Conta sem plano recebe o plano pedido e começa o teste
-  // (uma vez por conta), para ser usada enquanto o pagamento é combinado.
-  app.post('/api/workspace/accounts/:accountId/subscription/request', { preHandler: authed }, async (req) => {
-    const body = z.object({ plan: planInput }).parse(req.body);
-    const info = await inAccount(req, async (db, account) => {
-      if (!account.responsible) throw forbidden('Só quem responde pela assinatura pode assinar.');
-      if (account.billingStatus === 'active') throw conflict('A conta já tem assinatura ativa.');
-      if (account.billingStatus === 'suspended' && !['plan_required', 'trial_expired', 'canceled'].includes(account.suspensionReason ?? '')) {
-        throw conflict('A conta está suspensa. Para regularizar, fale com o suporte.');
-      }
-      const clinics = await clinicIds(db, account.id);
-      // Conta nova (sem unidade): a assinatura vem depois do cadastro da clínica (POST .../onboarding).
-      if (clinics.length === 0) throw conflict('Cadastre a clínica antes de assinar.');
-      await db.query('SELECT request_account_subscription($1, $2, $3)', [account.id, body.plan, TRIAL_DAYS]);
-      await auditAccount(db, req, clinics, account.id, 'account.subscription_requested', { plan: body.plan });
-      const owner = (await db.query<{ name: string; email: string }>('SELECT name, email::text AS email FROM users WHERE id = $1', [auth(req).userId])).rows[0];
-      return { accountId: account.id, accountName: account.name, ownerName: owner.name, ownerEmail: owner.email };
-    });
-    const notified = await notifyRequest(req, { ...info, plan: body.plan });
-    return { ok: true, plan: body.plan, notified };
-  });
-
   // Troca de plano. Para o plano maior vale na hora (com o proporcional do ciclo); para o menor, no ciclo seguinte.
   // Em teste, a troca é livre. Pedir o plano atual quando há troca agendada desfaz o agendamento.
   // Na ida para o plano menor a tela pergunta o motivo (opcional): fica no histórico da assinatura e na auditoria.
@@ -115,7 +62,7 @@ export async function subscriptionRoutes(app: FastifyInstance) {
       reason: z.enum(PLAN_CHANGE_REASONS).optional(),
       reasonNote: z.string().trim().max(500, 'O comentário pode ter até 500 caracteres').optional(),
     }).parse(req.body);
-    return inAccount(req, async (db, account) => {
+    const { result, invoiceId } = await inAccount(req, async (db, account) => {
       if (!account.responsible) throw forbidden('Só quem responde pela assinatura muda o plano.');
       if (!isPlan(account.plan)) throw conflict('A conta ainda não tem plano. Escolha o plano para começar.');
       assertWritable(account);
@@ -134,8 +81,21 @@ export async function subscriptionRoutes(app: FastifyInstance) {
       await auditAccount(db, req, clinics, account.id, 'account.plan_changed', {
         from: account.plan, to: body.plan, effect: r.effect, amountCents: r.amount_cents, ...why,
       });
-      return { ok: true, plan: body.plan, effect: r.effect, amountCents: r.amount_cents, effectiveAt: iso(r.effective_at) };
+      // Conta paga no cartão: a diferença proporcional vira fatura, cobrada já (se falhar, entra na régua).
+      let invoiceId: string | null = null;
+      if (account.collection === 'card' && r.effect === 'immediate' && account.billingStatus === 'active' && (r.amount_cents ?? 0) > 0) {
+        invoiceId = (
+          await db.query<{ id: string }>(
+            `INSERT INTO account_invoices (account_id, kind, plan, description, amount_cents, period_start, period_end, created_by)
+             VALUES ($1, 'upgrade', $2, $3, $4, now(), $5, $6) RETURNING id`,
+            [account.id, body.plan, `Mudança para o plano ${PLAN_LABEL[body.plan]} (proporcional)`, r.amount_cents, account.periodEnd, auth(req).userId],
+          )
+        ).rows[0].id;
+      }
+      return { result: { ok: true, plan: body.plan, effect: r.effect, amountCents: r.amount_cents, effectiveAt: iso(r.effective_at) }, invoiceId };
     });
+    const charged = invoiceId ? await chargeInvoiceNow(auth(req).userId, invoiceId) : null;
+    return { ...result, charge: charged ? { outcome: charged.outcome, reason: charged.reason } : null };
   });
 
   // Cancelamento: só o responsável, confirmando com a senha. A assinatura segue ativa até o fim do período pago;

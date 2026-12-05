@@ -50,6 +50,16 @@ export const config = {
       model: process.env.AI_RADIOGRAPH_MODEL || 'claude-opus-5-5',
     };
   },
+  /**
+   * Pagamento por cartão (services/payments). PAYMENT_PROVIDER escolhe o provedor; o "simulated" (padrão fora de
+   * produção) usa cartões de teste e é recusado em produção. PAYMENT_WEBHOOK_SECRET confere os avisos do provedor.
+   */
+  get payments() {
+    return {
+      provider: process.env.PAYMENT_PROVIDER?.trim() || 'simulated',
+      webhookSecret: process.env.PAYMENT_WEBHOOK_SECRET?.trim() || (isProd ? '' : 'segredo-de-avisos-so-para-desenvolvimento'),
+    };
+  },
 };
 
 /**

@@ -9,18 +9,7 @@ import { useWorkspace } from '../../components/WorkspaceLayout';
 import { Icon } from '../../components/Icon';
 import { Button, Card, ErrorAlert, Field, Input, PageHead, Skeleton, useToast, usePageTitle } from '../../components/ui';
 import { ClinicFields } from './ClinicData';
-
-/** Dígitos do CNPJ com os dois verificadores (a API confere de novo). */
-function validCnpj(value: string): boolean {
-  const d = value.replace(/\D/g, '');
-  if (d.length !== 14 || /^(\d)\1{13}$/.test(d)) return false;
-  const check = (len: number) => {
-    const w = len === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-    const r = w.reduce((acc, x, i) => acc + Number(d[i]) * x, 0) % 11;
-    return r < 2 ? 0 : 11 - r;
-  };
-  return check(12) === Number(d[12]) && check(13) === Number(d[13]);
-}
+import { isValidCnpj } from '../../lib/mask';
 
 /**
  * Workspace · Cadastro da clínica: o passo entre escolher o plano e usar o sistema, para a conta nova (sem
@@ -59,7 +48,7 @@ export function WorkspaceClinicOnboardingPage() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!validCnpj(c.cnpj ?? '')) return setError(new Error('CNPJ inválido. Confira os 14 números.'));
+    if (!isValidCnpj(c.cnpj ?? '')) return setError(new Error('CNPJ inválido. Confira os 14 números.'));
     setBusy(true);
     try {
       await post(`/workspace/accounts/${accountId}/onboarding`, {
@@ -71,8 +60,8 @@ export function WorkspaceClinicOnboardingPage() {
         toast.show(`Clínica cadastrada. Teste grátis do plano ${PLAN_LABEL[plan!]} iniciado`);
         navigate('/workspace', { replace: true });
       } else {
-        toast.show('Clínica cadastrada. Agora, a assinatura');
-        navigate(`/workspace/plano?plano=${plan}&assinar=1`, { replace: true });
+        toast.show('Clínica cadastrada. Agora, o pagamento');
+        navigate(`/workspace/plano/assinar?plano=${plan}`, { replace: true });
       }
     } catch (err) {
       setError(err);

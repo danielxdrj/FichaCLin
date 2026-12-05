@@ -18,6 +18,7 @@ import { securityEvent } from '../services/session.js';
 import { rateLimit, RULES } from '../services/rate-limit.js';
 import { lockedError, passwordInput, registerFailure } from './auth.js';
 import { clinicSchema } from './clinic.js';
+import { chargeInvoiceNow } from '../services/billing.js';
 import { formatCnpj, isValidCnpj, onlyDigits } from '../domain/cnpj.js';
 
 /**
@@ -58,6 +59,8 @@ export interface AccountCtx {
   cancelAtPeriodEnd: boolean;
   /** Pedido de assinatura em aberto ("Assinar agora"), à espera da ativação pela operação. */
   request: { plan: string; at: string } | null;
+  /** Como a conta é cobrada: no cartão (automático) ou à parte, pela operação (manual). */
+  collection: 'card' | 'manual';
 }
 
 interface AccountRow extends AccountStateRow {
@@ -74,6 +77,7 @@ interface AccountRow extends AccountStateRow {
   cancel_at_period_end: boolean;
   subscription_requested_at: Date | null;
   subscription_requested_plan: string | null;
+  billing_collection: 'card' | 'manual';
 }
 
 const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
@@ -83,7 +87,7 @@ async function loadAccount(db: PoolClient, req: FastifyRequest): Promise<Account
   const { rows } = await db.query<AccountRow>(
     `SELECT a.id, a.name, a.owner_user_id, a.billing_status, a.suspension_reason, a.trial_ends_at, a.plan, a.feature_overrides,
             a.current_period_start, a.current_period_end, a.pending_plan, a.cancel_at_period_end,
-            a.subscription_requested_at, a.subscription_requested_plan,
+            a.subscription_requested_at, a.subscription_requested_plan, a.billing_collection,
             ${accountStateSql('a')},
             CASE WHEN a.billing_status = 'trial' AND a.trial_ends_at IS NOT NULL
                  THEN greatest(0, ceil(extract(epoch FROM a.trial_ends_at - now()) / 86400))::int END AS trial_days_left
@@ -114,6 +118,7 @@ async function loadAccount(db: PoolClient, req: FastifyRequest): Promise<Account
     request: r.subscription_requested_at && r.subscription_requested_plan
       ? { plan: r.subscription_requested_plan, at: new Date(r.subscription_requested_at).toISOString() }
       : null,
+    collection: r.billing_collection,
   };
 }
 
@@ -218,8 +223,12 @@ export async function workspaceRoutes(app: FastifyInstance) {
           clinicComplete,
           suspensionReason: account.suspensionReason, trialEndsAt: account.trialEndsAt, trialDaysLeft: account.trialDaysLeft,
           features: account.features, responsible: account.responsible, writable: account.writable,
-          periodEnd: account.periodEnd, pendingPlan: account.pendingPlan, cancelAtPeriodEnd: account.cancelAtPeriodEnd,
-          subscriptionRequested: account.request !== null,
+          periodStart: account.periodStart, periodEnd: account.periodEnd, pendingPlan: account.pendingPlan, cancelAtPeriodEnd: account.cancelAtPeriodEnd,
+          collection: account.collection,
+          // Fatura recusada à espera de nova tentativa (ou já não cobrada): o Workspace pede a troca do cartão.
+          paymentFailed: (
+            await db.query<{ n: number }>("SELECT count(*)::int AS n FROM account_invoices WHERE account_id = $1 AND status IN ('failed', 'uncollectible')", [account.id])
+          ).rows[0].n > 0,
           includedClinics: INCLUDED_CLINICS, additionalClinicPriceCents: ADDITIONAL_CLINIC_PRICE_CENTS,
         },
         clinics,
@@ -273,7 +282,7 @@ export async function workspaceRoutes(app: FastifyInstance) {
       name: z.string().trim().min(2, 'Informe o nome da unidade').max(120),
       acceptExtraCost: z.boolean().optional(),
     }).parse(req.body);
-    const id = await inAccount(req, async (db, account) => {
+    const created = await inAccount(req, async (db, account) => {
       assertWritable(account);
       const existing = await clinicIds(db, account.id);
       const extra = existing.length >= INCLUDED_CLINICS;
@@ -309,10 +318,22 @@ export async function workspaceRoutes(app: FastifyInstance) {
         clinicId, userId: auth(req).userId, action: 'clinic.created', entity: 'clinic', entityId: clinicId,
         metadata: { accountId: account.id, ...(extra ? { extra: true, proratedCents: prorated } : {}) }, ip: req.ip,
       });
-      return clinicId;
+      // Conta paga no cartão: o proporcional da unidade adicional vira fatura, cobrada já.
+      let invoiceId: string | null = null;
+      if (extra && prorated && prorated > 0 && account.collection === 'card') {
+        invoiceId = (
+          await db.query<{ id: string }>(
+            `INSERT INTO account_invoices (account_id, kind, plan, description, amount_cents, period_start, period_end, details, created_by)
+             VALUES ($1, 'extra_clinic', $2, $3, $4, now(), $5, $6, $7) RETURNING id`,
+            [account.id, account.plan, `Unidade adicional: ${body.name} (proporcional)`, prorated, account.periodEnd, { clinicId }, auth(req).userId],
+          )
+        ).rows[0].id;
+      }
+      return { clinicId, invoiceId };
     });
+    if (created.invoiceId) await chargeInvoiceNow(auth(req).userId, created.invoiceId);
     reply.code(201);
-    return { id };
+    return { id: created.clinicId };
   });
 
   // Pessoas da conta e o acesso de cada uma por clínica (função e áreas), mais os convites em aberto.
