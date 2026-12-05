@@ -123,6 +123,7 @@ export function WorkspacePlanPage() {
   }
 
   const { masters, clinics } = overview;
+  const firstIncomplete = Boolean(clinics[0] && !clinics[0].profileComplete);
   const responsibleName = masters.find((m) => m.responsible)?.name;
   const support = clinics[0] ? `/workspace/clinicas/${clinics[0].id}/suporte` : null;
   const pending = sub.suspensionReason === 'plan_required';
@@ -157,14 +158,16 @@ export function WorkspacePlanPage() {
   const startTrial = (plan: PlanKey) => run(`trial:${plan}`, async () => {
     await post(`${base}/plan`, { plan });
     return `Teste grátis do plano ${label(plan)} iniciado`;
-  }).then((ok) => { if (ok) navigate('/workspace'); });
+  }).then((ok) => { if (ok) navigate(firstIncomplete ? '/workspace/primeira-clinica' : '/workspace'); });
 
   const subscribe = (plan: PlanKey) => run(`subscribe:${plan}`, async () => {
     await post(`${base}/subscription/request`, { plan });
     return 'Pedido de assinatura enviado';
-  }).then(() => {
+  }).then((ok) => {
     setSubscribing(null);
-    if (search) navigate('/workspace/plano', { replace: true });
+    // Contratou: o próximo passo é o cadastro da 1ª clínica, se ainda não foi feito (e a conta pode gravar).
+    if (ok && firstIncomplete && overview.account.writable) navigate('/workspace/primeira-clinica');
+    else if (search) navigate('/workspace/plano', { replace: true });
   });
 
   const askChange = (plan: PlanKey) => { setWhy({ reason: '', note: '' }); setChanging(plan); };

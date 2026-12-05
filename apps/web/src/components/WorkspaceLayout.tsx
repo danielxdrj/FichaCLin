@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { NavLink, Outlet, useNavigate, useOutletContext } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useSession } from '../lib/session';
-import { lastAccount, rememberAccount } from '../lib/area';
+import { firstClinicDeferred, lastAccount, rememberAccount } from '../lib/area';
 import { Icon } from './Icon';
 import { Shell } from './Shell';
 import { ErrorAlert, Skeleton } from './ui';
@@ -12,6 +12,8 @@ export interface WorkspaceClinic {
   activePeople: number; pendingInvitations: number;
   /** Função de quem está vendo nesta clínica (null = administra, mas não atende nela). */
   myRole: string | null;
+  /** Razão social, CNPJ, telefone e cidade preenchidos (a 1ª clínica nasce só com o nome). */
+  profileComplete: boolean;
 }
 export interface WorkspaceMaster { userId: string; name: string; email: string; mfaEnabled: boolean; since: string; responsible: boolean }
 export interface WorkspaceOverview {
@@ -80,6 +82,17 @@ export function WorkspaceLayout() {
   useEffect(() => {
     if (!stillMaster && accounts[0]) setAccountId(accounts[0].accountId);
   }, [stillMaster, accounts]);
+
+  // Conta recém-contratada: a 1ª clínica nasceu só com o nome. Na primeira vez que o Workspace abre com o plano
+  // escolhido, leva o Master ao cadastro dela (uma vez por clínica; depois fica só o aviso).
+  const { pathname } = useLocation();
+  const firstClinic = overview?.account.id === accountId ? overview.clinics[0] : undefined;
+  const firstIncomplete = Boolean(firstClinic && !firstClinic.profileComplete && overview?.account.writable);
+  useEffect(() => {
+    if (firstIncomplete && firstClinic && pathname === '/workspace' && !firstClinicDeferred(firstClinic.id)) {
+      navigate('/workspace/primeira-clinica', { replace: true });
+    }
+  }, [firstIncomplete, firstClinic, pathname, navigate]);
 
   const current = accounts.find((a) => a.accountId === accountId);
   if (!me || !current) return null;
@@ -170,6 +183,14 @@ export function WorkspaceLayout() {
             <Icon name="clock" size={16} />
             <span><strong>{days === 0 ? 'O teste grátis termina hoje.' : `Faltam ${days} ${days === 1 ? 'dia' : 'dias'} de teste grátis.`}</strong>{' '}
               Depois disso, os dados ficam disponíveis só para consulta e exportação.</span>
+          </div>
+        )}
+        {firstIncomplete && pathname !== '/workspace/primeira-clinica' && (
+          <div className="notice-bar" role="note">
+            <Icon name="clipboard" size={16} />
+            <span><strong>Complete o cadastro de {firstClinic?.name}.</strong> Razão social, CNPJ, telefone e endereço aparecem nos documentos exportados.</span>
+            <span className="spacer" />
+            <NavLink to="/workspace/primeira-clinica">Completar</NavLink>
           </div>
         )}
         {!me.mfa.enabled && !suspended && (

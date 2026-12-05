@@ -183,7 +183,11 @@ export async function workspaceRoutes(app: FastifyInstance) {
                   (SELECT count(*)::int FROM memberships m WHERE m.clinic_id = c.id AND m.active) AS "activePeople",
                   (SELECT count(*)::int FROM clinic_invitations i
                     WHERE i.clinic_id = c.id AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()) AS "pendingInvitations",
-                  (SELECT m.role FROM memberships m WHERE m.clinic_id = c.id AND m.user_id = $2 AND m.active) AS "myRole"
+                  (SELECT m.role FROM memberships m WHERE m.clinic_id = c.id AND m.user_id = $2 AND m.active) AS "myRole",
+                  -- Cadastro completo: os dados que identificam a clínica (controlador) e onde ela fica. A clínica que
+                  -- nasce no cadastro da conta só tem o nome; o Workspace leva o Master a completar o resto.
+                  (coalesce(btrim(c.legal_name), '') <> '' AND coalesce(btrim(c.cnpj), '') <> ''
+                   AND coalesce(btrim(c.phone), '') <> '' AND coalesce(btrim(c.address->>'city'), '') <> '') AS "profileComplete"
              FROM clinics c WHERE c.account_id = $1 ORDER BY c.created_at, c.id`,
           [account.id, me],
         )

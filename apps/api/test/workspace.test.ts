@@ -243,6 +243,21 @@ describe('Clínicas da conta e acesso por clínica', () => {
     expect((await owner.query("SELECT count(*)::int AS n FROM audit_log WHERE clinic_id = $1 AND action = 'clinic.created'", [clinic2])).rows[0].n).toBe(1);
   });
 
+  it('a 1ª clínica nasce só com o nome e fica completa quando o Master preenche os dados', async () => {
+    const c = await contractWithoutCro('primeira@dev.fichaclin.test', 'Unidade Primeira');
+    const first = async () => (await c.session.call('GET', `/api/workspace/accounts/${c.accountId}`)).body.clinics[0];
+    expect((await first()).profileComplete).toBe(false);
+    const data = {
+      name: 'Unidade Primeira', legalName: 'Primeira Odontologia Ltda', cnpj: '00.000.000/0001-00', phone: '(21) 98888-0000',
+      address: { city: 'Nilópolis', state: 'RJ' },
+    };
+    // Faltando um dos dados (cidade), continua incompleta.
+    expect((await c.session.manage(c.clinicId, 'PUT', '/api/clinic', { ...data, address: {} })).status).toBe(200);
+    expect((await first()).profileComplete).toBe(false);
+    expect((await c.session.manage(c.clinicId, 'PUT', '/api/clinic', data)).status).toBe(200);
+    expect((await first()).profileComplete).toBe(true);
+  });
+
   it('o Master libera outra clínica da conta, com função e áreas próprias, sem novo convite', async () => {
     ana = await inviteViaWorkspace(master, clinic1, { email: 'ana.rede@dev.fichaclin.test', name: 'Ana Fictícia', role: 'reception' });
     expect((await ana.session.call('GET', '/api/auth/me')).body.clinics.map((c: any) => c.id)).toEqual([clinic1]);
