@@ -14,7 +14,7 @@ import { ClinicFields } from './ClinicData';
 export function WorkspaceFirstClinicPage() {
   const { overview } = useWorkspace();
   const first = overview.clinics[0];
-  if (!first) return <Navigate to="/workspace/clinicas/nova" replace />;
+  if (!first) return <Navigate to="/workspace/unidades/nova" replace />;
   return (
     <ManagedClinic clinicId={first.id}>
       <FirstClinicForm key={first.id} />
@@ -48,7 +48,7 @@ function FirstClinicForm() {
     try {
       await put('/clinic', c);
       await Promise.all([reload(), refresh()]);
-      toast.show(`Cadastro da clínica ${String(c!.name).trim()} salvo`);
+      toast.show(`Cadastro da unidade ${String(c!.name).trim()} salvo`);
       navigate('/workspace');
     } catch (err) {
       setError(err);
@@ -58,10 +58,10 @@ function FirstClinicForm() {
 
   return (
     <>
-      <PageHead title="Cadastre a sua clínica"
-        subtitle="O plano começa com uma clínica: a que você informou ao criar a conta. Complete os dados dela para usar nos documentos e prontuários exportados." />
+      <PageHead title="Cadastre a sua unidade"
+        subtitle="O plano começa com uma unidade: a que você informou ao criar a conta. Complete os dados dela para usar nos documentos e prontuários exportados." />
       <form className="stack" onSubmit={save}>
-        <Card title="Dados da clínica">
+        <Card title="Dados da unidade">
           {!writable && (
             <p className="subtle" style={{ marginBottom: 12 }}>
               A conta está em somente leitura: o cadastro poderá ser completado quando a assinatura estiver ativa.
@@ -71,7 +71,7 @@ function FirstClinicForm() {
             <ClinicFields c={c} set={set} setAddr={setAddr} autoFocus />
           </fieldset>
           <p className="subtle" style={{ marginTop: 12 }}>
-            Tudo pode ser alterado depois em Clínicas › Dados e identidade, onde também ficam o logotipo e a cor da marca.
+            Tudo pode ser alterado depois em Unidades › Dados e identidade, onde também ficam o logotipo e a cor da marca.
           </p>
         </Card>
         <ErrorAlert error={error} />

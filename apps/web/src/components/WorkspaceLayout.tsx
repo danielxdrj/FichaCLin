@@ -129,7 +129,8 @@ export function WorkspaceLayout() {
       }}
       nav={[
         { to: '/workspace', icon: 'home', label: 'Visão geral', end: true },
-        { to: '/workspace/clinicas', icon: 'clipboard', label: 'Clínicas' },
+        { to: '/workspace/clinica', icon: 'briefcase', label: 'Dados da clínica' },
+        { to: '/workspace/unidades', icon: 'clipboard', label: 'Unidades' },
         { to: '/workspace/pessoas', icon: 'users', label: 'Usuários e acessos' },
         { to: '/workspace/masters', icon: 'key', label: 'Masters' },
         { to: '/workspace/plano', icon: 'card', label: 'Plano e assinatura' },
@@ -140,9 +141,9 @@ export function WorkspaceLayout() {
       ]}
       actions={accounts.length > 1
         ? accounts.filter((a) => a.accountId !== accountId)
-          .map((a) => ({ icon: 'swap', label: `Abrir a conta ${a.name}`, onClick: () => openAccount(a.accountId) }))
+          .map((a) => ({ icon: 'swap', label: `Trocar para a clínica ${a.name}`, onClick: () => openAccount(a.accountId) }))
         // Com uma conta só não há o que trocar: o lugar vira o atalho para cadastrar mais uma clínica.
-        : acc?.writable ? [{ icon: 'plus', label: 'Cadastrar clínica', onClick: () => navigate('/workspace/clinicas/nova') }] : []}
+        : acc?.writable ? [{ icon: 'plus', label: 'Cadastrar unidade', onClick: () => navigate('/workspace/unidades/nova') }] : []}
       user={{
         name: me.user.name, detail: me.user.email,
         role: `${current.responsible ? 'Master responsável pela assinatura' : 'Master'} · ${current.name}`,
@@ -153,8 +154,8 @@ export function WorkspaceLayout() {
           <div className="notice-bar warning" role="status">
             <Icon name="info" size={16} />
             <span><strong>Escolha o seu plano.</strong>{' '}
-              {acc?.responsible ? 'O teste grátis começa quando você escolher; até lá, nada é gravado nas clínicas.'
-                : 'Quem responde pela assinatura escolhe o plano; até lá, nada é gravado nas clínicas.'}</span>
+              {acc?.responsible ? 'O teste grátis começa quando você escolher; até lá, nada é gravado nas unidades.'
+                : 'Quem responde pela assinatura escolhe o plano; até lá, nada é gravado nas unidades.'}</span>
             {acc?.responsible && <><span className="spacer" /><NavLink to="/workspace/plano">Escolher o plano</NavLink></>}
           </div>
         )}
@@ -175,7 +176,7 @@ export function WorkspaceLayout() {
         {suspended && !trialEnded && !planRequired && !canceled && (
           <div className="notice-bar danger" role="alert">
             <Icon name="lock" size={16} />
-            <span><strong>Conta suspensa por inadimplência.</strong> As clínicas ficam em somente leitura; tirar acessos continua possível.</span>
+            <span><strong>Conta suspensa por inadimplência.</strong> As unidades ficam em somente leitura; tirar acessos continua possível.</span>
           </div>
         )}
         {trialEnding && (

@@ -40,7 +40,7 @@ function databaseError(err: Error & { code?: string; detail?: string }) {
     case '42501':
       // Gatilhos de imutabilidade têm mensagens próprias para o usuário; violação de RLS não.
       return /row-level security/i.test(err.message)
-        ? { status: 403, code: 'DB_FORBIDDEN', message: 'Operação não permitida neste consultório.' }
+        ? { status: 403, code: 'DB_FORBIDDEN', message: 'Operação não permitida nesta unidade.' }
         : { status: 403, code: 'DB_FORBIDDEN', message: err.message };
     case '23P01':
       return { status: 409, code: 'CONFLICT', message: err.message };

@@ -71,7 +71,7 @@ export function ClinicAutomationsTab() {
   return (
     <div className="stack" style={{ gap: 28 }}>
       <Section title="Lembrete de consulta"
-        description="Enviado antes de cada consulta ou retorno, só para pacientes que autorizaram receber lembretes e novidades na ficha. Desligar aqui para o envio para todos os pacientes desta clínica.">
+        description="Enviado antes de cada consulta ou retorno, só para pacientes que autorizaram receber lembretes e novidades na ficha. Desligar aqui para o envio para todos os pacientes desta unidade.">
         <div className="automation-list">
           {data.items.map((item) => (
             <div key={item.channel} className={`automation-card${history === item.channel ? ' open' : ''}`}>

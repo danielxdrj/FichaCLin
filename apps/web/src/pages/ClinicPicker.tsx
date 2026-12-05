@@ -12,7 +12,7 @@ import { ErrorAlert, Loading, usePageTitle } from '../components/ui';
  * Quem tem um consultório só entra direto (sem etapa extra).
  */
 export function ClinicPickerPage() {
-  usePageTitle('Selecionar consultório');
+  usePageTitle('Selecionar unidade');
   const { me, refresh } = useSession();
   const navigate = useNavigate();
   const [error, setError] = useState<unknown>(null);
@@ -44,13 +44,13 @@ export function ClinicPickerPage() {
     await refresh();
   }
 
-  if (me?.clinics.length === 1 && !error) return <div className="full-loading"><Loading label="Abrindo o consultório…" /></div>;
+  if (me?.clinics.length === 1 && !error) return <div className="full-loading"><Loading label="Abrindo a unidade…" /></div>;
 
   return (
     <div className="picker">
       <div className="card">
         <div className="card-head">
-          <div className="row"><BrandMark size={26} /><h2>Escolha o consultório</h2></div>
+          <div className="row"><BrandMark size={26} /><h2>Escolha a unidade</h2></div>
           <div className="row">
             {Boolean(me?.masterOf.length) && (
               <button className="btn btn-sm" onClick={() => { rememberArea('workspace'); navigate('/workspace'); }}>Workspace</button>
@@ -59,10 +59,10 @@ export function ClinicPickerPage() {
           </div>
         </div>
         <div className="card-body stack">
-          <p className="muted">Olá, {me?.user.name}. Em qual consultório você vai trabalhar agora?</p>
+          <p className="muted">Olá, {me?.user.name}. Em qual unidade você vai trabalhar agora?</p>
           {me?.clinics.length === 0 && (
             <div className="alert warning" role="note">
-              <span>Você ainda não faz parte de nenhum consultório. Peça um link de convite a quem administra a clínica.</span>
+              <span>Você ainda não faz parte de nenhuma unidade. Peça um link de convite a quem administra a clínica.</span>
             </div>
           )}
           {me?.clinics.map((c) => (
@@ -78,7 +78,7 @@ export function ClinicPickerPage() {
             </button>
           ))}
           <ErrorAlert error={error} />
-          <p className="subtle">Os dados de cada consultório ficam isolados: nada de um aparece no outro.</p>
+          <p className="subtle">Os dados de cada unidade ficam isolados: nada de uma aparece na outra.</p>
         </div>
       </div>
     </div>

@@ -43,7 +43,7 @@ export function MfaPage() {
         <h1>Verificação em duas etapas</h1>
         <p>
           {needsSetup
-            ? 'Seu consultório exige a verificação em duas etapas. Cadastre o Fichaclin no seu aplicativo autenticador.'
+            ? 'A sua unidade exige a verificação em duas etapas. Cadastre o Fichaclin no seu aplicativo autenticador.'
             : recovery
               ? 'Digite um dos códigos de recuperação que você guardou ao ativar a verificação.'
               : 'Digite o código de 6 dígitos do seu aplicativo autenticador.'}

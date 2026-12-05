@@ -100,13 +100,13 @@ export function SignupPage() {
           {subscribe ? `Crie a conta e confirme o pedido de assinatura do plano ${PLAN_LABEL[plan]}. Os ${catalog?.trialDays ?? 7} dias grátis continuam valendo e nada é cobrado agora.`
             : plan ? `${catalog?.trialDays ?? 7} dias no plano ${PLAN_LABEL[plan]}, sem cartão.`
             : 'Ao entrar, você escolhe o plano e começa o teste grátis, sem cartão.'}{' '}
-          Você será o Master da conta: quem administra as clínicas e responde pela assinatura.
+          Você será o Master da conta: quem administra a clínica e as unidades e responde pela assinatura.
         </p>
       </div>
       <form className="stack" onSubmit={submit}>
         <Field label="Seu nome completo"><Input value={form.name} onChange={(e) => set('name', e.target.value)} autoComplete="name" required autoFocus /></Field>
         <Field label="E-mail profissional"><Input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} autoComplete="username" required /></Field>
-        <Field label="Nome do consultório"><Input value={form.clinicName} onChange={(e) => set('clinicName', e.target.value)} autoComplete="organization" required /></Field>
+        <Field label="Nome da clínica"><Input value={form.clinicName} onChange={(e) => set('clinicName', e.target.value)} autoComplete="organization" required /></Field>
         {plan && (
           <fieldset className="choice-group">
             <legend>Plano</legend>
@@ -132,7 +132,7 @@ export function SignupPage() {
           <div className="choice-row">
             <label className={`choice${attends === true ? ' checked' : ''}`}>
               <input type="radio" className="sr-only" name="atende" checked={attends === true} onChange={() => setAttends(true)} />
-              <span className="choice-text"><strong>Sim, sou dentista</strong><small>Já entro atendendo no consultório.</small></span>
+              <span className="choice-text"><strong>Sim, sou dentista</strong><small>Já entro atendendo na clínica.</small></span>
             </label>
             <label className={`choice${attends === false ? ' checked' : ''}`}>
               <input type="radio" className="sr-only" name="atende" checked={attends === false} onChange={() => setAttends(false)} />

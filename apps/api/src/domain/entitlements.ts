@@ -95,19 +95,19 @@ export const ESSENTIALS: readonly { label: string; details: readonly string[] }[
     details: [
       'Registro de quem abriu, criou, alterou ou exportou cada prontuário',
       'Verificação em duas etapas e bloqueio após tentativas inválidas de acesso',
-      'Dados de cada clínica isolados',
+      'Dados de cada unidade isolados',
     ],
   },
   {
     label: 'Equipe e acessos',
-    details: ['Novas pessoas entram por convite e criam a própria senha', 'Função e áreas liberadas para cada pessoa, em cada clínica'],
+    details: ['Novas pessoas entram por convite e criam a própria senha', 'Função e áreas liberadas para cada pessoa, em cada unidade'],
   },
   { label: 'Suporte', details: ['Chamados abertos e acompanhados de dentro do sistema'] },
 ];
 
 /** O que o cartão do plano mostra, ao ser aberto, sobre cada recurso extra. */
 export const FEATURE_DETAILS: Record<ExtraFeature, readonly string[]> = {
-  branding: ['O logotipo e a cor da clínica aparecem no sistema para toda a equipe'],
+  branding: ['O logotipo e a cor de cada unidade aparecem no sistema para toda a equipe'],
   automations: [
     'Lembrete antes de cada consulta ou retorno',
     'Só para pacientes que autorizaram receber lembretes',

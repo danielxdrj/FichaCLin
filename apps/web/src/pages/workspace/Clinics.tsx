@@ -24,13 +24,13 @@ const TABS = [
 export function WorkspaceClinicsIndex() {
   const { overview } = useWorkspace();
   const first = overview.clinics[0];
-  if (first) return <Navigate to={`/workspace/clinicas/${first.id}`} replace />;
+  if (first) return <Navigate to={`/workspace/unidades/${first.id}`} replace />;
   return (
     <>
-      <PageHead title="Clínicas" />
+      <PageHead title="Unidades" />
       <div className="list-plain">
-        <EmptyState title="A conta ainda não tem clínica" action={<Link className="btn btn-primary" to="/workspace/clinicas/nova">Cadastrar clínica</Link>}>
-          Cadastre a primeira clínica da conta com os dados dela.
+        <EmptyState title="A clínica ainda não tem unidade" action={<Link className="btn btn-primary" to="/workspace/unidades/nova">Cadastrar unidade</Link>}>
+          Cadastre a primeira unidade da clínica com os dados dela.
         </EmptyState>
       </div>
     </>
@@ -47,27 +47,27 @@ export function WorkspaceClinicPage() {
   const navigate = useNavigate();
   const { allowed: canAddClinic } = useClinicCreation();
   const clinic = overview.clinics.find((c) => c.id === clinicId);
-  if (!clinic) return <Navigate to="/workspace/clinicas" replace />;
+  if (!clinic) return <Navigate to="/workspace/unidades" replace />;
   const current = TABS.some((t) => t.key === tab) ? tab : 'dados';
-  const path = (id: string, key: string) => `/workspace/clinicas/${id}${key === 'dados' ? '' : `/${key}`}`;
+  const path = (id: string, key: string) => `/workspace/unidades/${id}${key === 'dados' ? '' : `/${key}`}`;
 
   return (
     <ManagedClinic clinicId={clinic.id}>
       <PageHead
-        crumb={<><Link to="/workspace">Visão geral</Link> <span aria-hidden="true">/</span> Clínicas</>}
+        crumb={<><Link to="/workspace">Visão geral</Link> <span aria-hidden="true">/</span> Unidades</>}
         title={clinic.name}
-        subtitle="A gestão desta clínica. O atendimento (pacientes, agenda e prontuário) fica no Sistema."
+        subtitle="A gestão desta unidade. O atendimento (pacientes, agenda e prontuário) fica no Sistema."
         actions={<>
           {overview.clinics.length > 1 && (
             <div style={{ width: 260 }}>
-              <Select aria-label="Clínica da conta" value={clinic.id} onChange={(e) => navigate(path(e.target.value, current))}
+              <Select aria-label="Unidade da clínica" value={clinic.id} onChange={(e) => navigate(path(e.target.value, current))}
                 options={overview.clinics.map((c) => [c.id, c.name] as [string, string])} />
             </div>
           )}
-          {canAddClinic && <Link className="btn" to="/workspace/clinicas/nova">Cadastrar clínica</Link>}
+          {canAddClinic && <Link className="btn" to="/workspace/unidades/nova">Cadastrar unidade</Link>}
         </>}
       />
-      <nav className="tabs" aria-label="Seções da clínica">
+      <nav className="tabs" aria-label="Seções da unidade">
         {TABS.map((t) => (
           <NavLink key={t.key} to={path(clinic.id, t.key)} end={t.key === 'dados'}
             className={() => `tab ${current === t.key ? 'active' : ''}`} aria-current={current === t.key ? 'page' : undefined}>{t.label}</NavLink>
@@ -106,7 +106,7 @@ function ClinicSecurityTab({ clinic }: { clinic: WorkspaceClinic }) {
     try {
       await put('/clinic/security', { requireMfa });
       await reload();
-      toast.show(requireMfa ? 'A clínica agora exige a verificação' : 'A verificação deixou de ser obrigatória');
+      toast.show(requireMfa ? 'A unidade agora exige a verificação' : 'A verificação deixou de ser obrigatória');
     } catch (err) {
       setError(err);
     } finally {
@@ -120,7 +120,7 @@ function ClinicSecurityTab({ clinic }: { clinic: WorkspaceClinic }) {
       <Card title="Verificação em duas etapas da equipe">
         <div className="row" style={{ alignItems: 'flex-start' }}>
           <div style={{ flex: 1 }}>
-            <strong>Exigir de toda a equipe desta clínica</strong>
+            <strong>Exigir de toda a equipe desta unidade</strong>
             <p className="subtle">
               Vale a partir da próxima entrada de cada pessoa; ninguém é desconectado agora. Quem ainda não ativou cadastra o
               aplicativo ao entrar. Recomendado antes de usar o Fichaclin com dados reais de pacientes.

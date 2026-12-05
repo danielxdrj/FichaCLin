@@ -35,7 +35,7 @@ interface Subscription {
 }
 
 const label = (plan: string | null | undefined) => (plan ? PLAN_LABEL[plan] ?? plan : '');
-const clinicsText = (n: number) => `${n} ${n === 1 ? 'clínica adicional' : 'clínicas adicionais'}`;
+const clinicsText = (n: number) => `${n} ${n === 1 ? 'unidade adicional' : 'unidades adicionais'}`;
 
 /** O que cada linha do histórico conta, em linguagem simples. */
 function describeEvent(e: BillingEvent): { text: string; note?: string; value: string } {
@@ -55,7 +55,7 @@ function describeEvent(e: BillingEvent): { text: string; note?: string; value: s
     case 'plan_downgrade_scheduled': return { text: `Mudança para o plano ${label(e.plan)} agendada`, note: `Vale a partir de ${formatDate(e.periodStart)}`, value };
     case 'plan_downgrade_canceled': return { text: 'Mudança de plano agendada desfeita', value };
     case 'plan_downgraded': return { text: `Plano alterado para ${label(e.plan)} na virada do ciclo`, value };
-    case 'clinic_added': return { text: 'Clínica adicional criada', note: 'Proporcional aos dias que faltavam no ciclo', value: pending };
+    case 'clinic_added': return { text: 'Unidade adicional criada', note: 'Proporcional aos dias que faltavam no ciclo', value: pending };
     case 'cancel_requested': return { text: 'Cancelamento pedido', note: `Assinatura ativa até ${formatDate(e.periodEnd)}`, value };
     case 'cancel_undone': return { text: 'Cancelamento desfeito', value };
     case 'canceled': return { text: 'Assinatura encerrada', value };
@@ -125,7 +125,7 @@ export function WorkspacePlanPage() {
   const { masters, clinics } = overview;
   const firstIncomplete = Boolean(clinics[0] && !clinics[0].profileComplete);
   const responsibleName = masters.find((m) => m.responsible)?.name;
-  const support = clinics[0] ? `/workspace/clinicas/${clinics[0].id}/suporte` : null;
+  const support = clinics[0] ? `/workspace/unidades/${clinics[0].id}/suporte` : null;
   const pending = sub.suspensionReason === 'plan_required';
   const inTrial = sub.billingStatus === 'trial';
   const active = sub.billingStatus === 'active';
@@ -226,15 +226,15 @@ export function WorkspacePlanPage() {
     <>
       <PageHead title={pending ? 'Escolha o seu plano' : 'Plano e assinatura'}
         subtitle={pending
-          ? `Comece com ${catalog.trialDays} dias grátis, sem cartão. O plano vale para todas as clínicas da conta.`
-          : 'O plano e a assinatura são da conta e valem para todas as clínicas dela.'} />
+          ? `Comece com ${catalog.trialDays} dias grátis, sem cartão. O plano vale para todas as unidades da clínica.`
+          : 'O plano e a assinatura são da conta e valem para todas as unidades.'} />
       <div className="stack" style={{ gap: 20 }}>
         {!sub.responsible && (
           <div className="alert info" role="note">
             <Icon name="info" size={16} />
             <span>
               {pending ? 'Quem escolhe o plano' : 'Quem muda o plano e a assinatura'} é quem responde pela assinatura{responsibleName ? ` (${responsibleName})` : ''}.
-              {pending && ' Até lá, nada é gravado nas clínicas.'}
+              {pending && ' Até lá, nada é gravado nas unidades.'}
             </span>
           </div>
         )}
@@ -353,7 +353,7 @@ export function WorkspacePlanPage() {
                     ? ` (plano ${formatPrice(sub.monthly.planCents)} + ${clinicsText(sub.monthly.extraClinics)})`
                     : ` + ${clinicsText(sub.monthly.extraClinics)}, com valor a combinar`)}
                 </dd>
-                <dt>Clínicas</dt>
+                <dt>Unidades</dt>
                 <dd>{sub.clinics} ({sub.includedClinics === 1 ? '1 incluída' : `${sub.includedClinics} incluídas`} no plano)</dd>
                 {active && sub.period && (
                   <>
@@ -405,9 +405,9 @@ export function WorkspacePlanPage() {
               <dd>Mensal. Ao assinar, a equipe do Fichaclin combina o pagamento com quem responde pela conta. Quem assina durante o teste não perde os dias que faltam.</dd>
               <dt>Troca de plano</dt>
               <dd>Para o plano maior vale na hora, com a diferença proporcional aos dias que faltam no ciclo. Para o menor, vale no ciclo seguinte.</dd>
-              <dt>Clínicas</dt>
+              <dt>Unidades</dt>
               <dd>
-                {catalog.includedClinics === 1 ? '1 clínica incluída' : `${catalog.includedClinics} clínicas incluídas`}. Clínica adicional:{' '}
+                {catalog.includedClinics === 1 ? '1 unidade incluída' : `${catalog.includedClinics} unidades incluídas`}. Unidade adicional:{' '}
                 {catalog.additionalClinicPriceCents === null ? 'consulte' : `${formatPrice(catalog.additionalClinicPriceCents)} por mês`}.
               </dd>
               <dt>Cancelamento</dt>

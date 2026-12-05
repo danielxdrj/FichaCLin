@@ -30,15 +30,22 @@ import { WorkspaceClinicPage, WorkspaceClinicsIndex } from './pages/workspace/Cl
 import { WorkspacePlanPage } from './pages/workspace/Plan';
 import { WorkspaceNewClinicPage } from './pages/workspace/NewClinic';
 import { WorkspaceFirstClinicPage } from './pages/workspace/FirstClinic';
+import { WorkspaceClinicProfilePage } from './pages/workspace/ClinicProfile';
 
 /**
  * Endereços antigos da gestão do consultório (Configurações · Consultório, Automações e Plano; Auditoria).
  * Agora ficam na clínica, dentro do Workspace, só para Masters; os demais voltam ao início.
  */
+/** /workspace/clinicas/... → /workspace/unidades/... (links e favoritos antigos). */
+function OldUnitPath() {
+  const { pathname, search } = useLocation();
+  return <Navigate to={pathname.replace('/workspace/clinicas', '/workspace/unidades') + search} replace />;
+}
+
 function ManagementMoved({ tab }: { tab: string }) {
   const { me } = useSession();
   const cur = me?.current;
-  return <Navigate to={cur?.master ? `/workspace/clinicas/${cur.clinicId}/${tab}` : '/'} replace />;
+  return <Navigate to={cur?.master ? `/workspace/unidades/${cur.clinicId}/${tab}` : '/'} replace />;
 }
 
 /**
@@ -106,10 +113,13 @@ export function App() {
       <Routes>
         <Route path="/workspace" element={<WorkspaceLayout />}>
           <Route index element={<WorkspaceOverviewPage />} />
-          <Route path="clinicas" element={<WorkspaceClinicsIndex />} />
-          <Route path="clinicas/nova" element={<WorkspaceNewClinicPage />} />
+          <Route path="clinica" element={<WorkspaceClinicProfilePage />} />
+          <Route path="unidades" element={<WorkspaceClinicsIndex />} />
+          <Route path="unidades/nova" element={<WorkspaceNewClinicPage />} />
           <Route path="primeira-clinica" element={<WorkspaceFirstClinicPage />} />
-          <Route path="clinicas/:clinicId/:tab?/:itemId?" element={<WorkspaceClinicPage />} />
+          <Route path="unidades/:clinicId/:tab?/:itemId?" element={<WorkspaceClinicPage />} />
+          {/* Endereços antigos (antes de "clínicas" virarem "unidades"). */}
+          <Route path="clinicas/*" element={<OldUnitPath />} />
           <Route path="pessoas" element={<WorkspacePeoplePage />} />
           <Route path="masters" element={<WorkspaceMastersPage />} />
           <Route path="plano" element={<WorkspacePlanPage />} />

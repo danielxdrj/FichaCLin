@@ -157,7 +157,7 @@ export function AnamnesisTab({ patient, readOnly }: { patient: Patient; readOnly
           {!current ? (
             <EmptyState title="Nenhuma anamnese registrada"
               action={canCreate ? <Button variant="primary" onClick={() => setDraft({})}>Registrar anamnese</Button> : undefined}>
-              {!patient.active ? 'Paciente inativo: reative o cadastro para registrar.' : 'A anamnese segue o modelo do consultório e guarda a versão usada.'}
+              {!patient.active ? 'Paciente inativo: reative o cadastro para registrar.' : 'A anamnese segue o modelo da unidade e guarda a versão usada.'}
             </EmptyState>
           ) : (
             <Card title={`Anamnese de ${formatDateTime(current.createdAt)}`} actions={<span className="subtle">Modelo versão {current.templateVersion}</span>}>

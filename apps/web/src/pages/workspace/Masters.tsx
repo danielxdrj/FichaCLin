@@ -67,7 +67,7 @@ export function WorkspaceMastersPage() {
   return (
     <>
       <PageHead title="Masters"
-        subtitle="Quem administra a conta: todas as clínicas, as pessoas e os acessos. Ser Master é gestão; atender depende da função em cada clínica."
+        subtitle="Quem administra a clínica: todas as unidades, as pessoas e os acessos. Ser Master é gestão; atender depende da função em cada unidade."
         actions={<Button variant="primary" icon="key" onClick={() => setAdding(true)}>Tornar alguém Master</Button>} />
       <ErrorAlert error={error} />
       <div className="grid-2">
@@ -125,7 +125,7 @@ export function WorkspaceMastersPage() {
             </div>
           </Card>
           <div className="alert info" role="note">
-            <span>Toda mudança de Master e de responsável fica registrada na auditoria de cada clínica da conta e na atividade recente da pessoa envolvida.</span>
+            <span>Toda mudança de Master e de responsável fica registrada na auditoria de cada unidade da clínica e na atividade recente da pessoa envolvida.</span>
           </div>
         </div>
       </div>
@@ -143,8 +143,8 @@ export function WorkspaceMastersPage() {
           title={removing.userId === me?.user.id ? 'Deixar de ser Master' : 'Tirar a condição de Master'}
           confirmLabel={removing.userId === me?.user.id ? 'Deixar de ser Master' : 'Tirar'}
           message={removing.userId === me?.user.id
-            ? 'Você deixa de administrar esta conta e perde o acesso ao Workspace dela. A sua função nas clínicas continua a mesma. Só outro Master pode devolver.'
-            : `${removing.name} deixa de administrar a conta na hora. A função dela nas clínicas continua a mesma.`}
+            ? 'Você deixa de administrar esta conta e perde o acesso ao Workspace dela. A sua função nas unidades continua a mesma. Só outro Master pode devolver.'
+            : `${removing.name} deixa de administrar a conta na hora. A função dela nas unidades continua a mesma.`}
           onCancel={() => setRemoving(null)} onConfirm={() => remove(removing)} />
       )}
     </>
@@ -178,16 +178,16 @@ function AddMasterModal({ accountId, candidates, onClose, onDone }: {
       <form className="stack" onSubmit={submit}>
         {candidates && candidates.length === 0 ? (
           <div className="alert info" role="note">
-            <span>Só quem já trabalha numa clínica da conta pode se tornar Master. Convide a pessoa em Usuários e acessos e, depois do aceite, volte aqui.</span>
+            <span>Só quem já trabalha numa unidade da clínica pode se tornar Master. Convide a pessoa em Usuários e acessos e, depois do aceite, volte aqui.</span>
           </div>
         ) : (
-          <Field label="Pessoa" hint="Aparecem as pessoas com acesso ativo a alguma clínica da conta.">
+          <Field label="Pessoa" hint="Aparecem as pessoas com acesso ativo a alguma unidade da clínica.">
             <Select value={userId} onChange={(e) => setUserId(e.target.value)} required disabled={!candidates}
               options={[['', candidates ? 'Escolha a pessoa' : 'Carregando…'], ...(candidates ?? []).map((c) => [c.userId, `${c.name} · ${c.email}`] as [string, string])]} />
           </Field>
         )}
         <p className="muted">
-          Um Master administra a conta inteira: cria clínicas, convida e tira pessoas, define funções e áreas, vê a auditoria
+          Um Master administra a conta inteira: cria unidades, convida e tira pessoas, define funções e áreas, vê a auditoria
           e torna outras pessoas Master. Não passa a ver dados de pacientes por isso: o atendimento continua seguindo a função dela.
         </p>
         <ErrorAlert error={error} />

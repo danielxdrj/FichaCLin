@@ -217,7 +217,7 @@ export async function authRoutes(app: FastifyInstance) {
         name: z.string().trim().min(3, 'Informe seu nome completo').max(120),
         email: emailSchema,
         password: passwordInput,
-        clinicName: z.string().trim().min(2, 'Informe o nome do consultório').max(120),
+        clinicName: z.string().trim().min(2, 'Informe o nome da clínica').max(120),
         cro: z.string().trim().max(30).optional().nullable(),
         attends: z.boolean().optional(),
         plan: z.enum(PLANS, { errorMap: () => ({ message: 'Escolha o plano Simples ou o Max' }) }).optional().nullable(),
@@ -461,7 +461,7 @@ export async function authRoutes(app: FastifyInstance) {
         [a.userId],
       )).rowCount,
     );
-    if (required) throw forbidden('Um consultório ao qual você está vinculado exige 2FA', 'MFA_REQUIRED_BY_CLINIC');
+    if (required) throw forbidden('Uma unidade à qual você está vinculado exige 2FA', 'MFA_REQUIRED_BY_CLINIC');
     await assertTotp(user, code);
     await inTransaction(async (db) => {
       await db.query('UPDATE users SET totp_enabled = false, totp_secret = NULL, totp_last_step = NULL WHERE id = $1', [a.userId]);
@@ -503,9 +503,9 @@ export async function authRoutes(app: FastifyInstance) {
     });
     if (!access.member) {
       if (access.master) {
-        throw forbidden('Você administra esta clínica, mas ainda não tem função de atendimento nela. Defina a sua função em Usuários e acessos, no workspace.', 'NO_FUNCTION');
+        throw forbidden('Você administra esta unidade, mas ainda não tem função de atendimento nela. Defina a sua função em Usuários e acessos, no workspace.', 'NO_FUNCTION');
       }
-      throw forbidden('Você não tem vínculo com este consultório');
+      throw forbidden('Você não tem vínculo com esta unidade');
     }
     await updateSession(a.sessionId, { clinicId });
     await withTenant({ userId: a.userId, clinicId }, async (db) => {

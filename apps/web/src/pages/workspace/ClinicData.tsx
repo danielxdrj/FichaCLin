@@ -38,7 +38,7 @@ export function ClinicDataTab() {
     setBusy(true);
     try {
       await put('/clinic', c);
-      toast.show('Dados da clínica salvos');
+      toast.show('Dados da unidade salvos');
       // O nome aparece na visão geral da conta e, para quem atende nela, no menu do Sistema.
       await Promise.all([reload(), refresh()]);
     } catch (err) {
@@ -65,7 +65,7 @@ export function ClinicDataTab() {
   return (
     <form className="grid-2" onSubmit={save}>
       <div className="stack">
-        <Card title="Dados da clínica">
+        <Card title="Dados da unidade">
           {!editable && <p className="subtle" style={{ marginBottom: 12 }}>A conta está em somente leitura: os dados não podem ser alterados agora.</p>}
           <fieldset disabled={!editable} style={{ border: 0, padding: 0, margin: 0 }}>
             <ClinicFields c={c} set={set} setAddr={setAddr} />
@@ -97,7 +97,7 @@ export function ClinicDataTab() {
             </div>
           )}
         </Card>
-        <ClinicIdentityCard clinicId={clinicId ?? c.id} clinicName={c.name || 'Clínica'} accentColor={c.accentColor ?? null} hasLogo={Boolean(c.hasLogo)} />
+        <ClinicIdentityCard clinicId={clinicId ?? c.id} clinicName={c.name || 'Unidade'} accentColor={c.accentColor ?? null} hasLogo={Boolean(c.hasLogo)} />
       </div>
       {dpa && (
         <Modal title={`${dpa.title} (versão ${dpa.version})`} wide onClose={() => setDpa(null)} footer={<>
@@ -113,15 +113,25 @@ export function ClinicDataTab() {
   );
 }
 
-/** Dados cadastrais de uma clínica (controlador e responsável técnico): os mesmos no cadastro e na edição. */
-export function ClinicFields({ c, set, setAddr, autoFocus }: {
+/**
+ * Dados cadastrais: da CLÍNICA (a empresa, `kind="clinica"`) ou de uma UNIDADE (padrão). A unidade tem o CNPJ da
+ * filial (opcional) e a base legal dos lembretes; a clínica, o CNPJ da empresa.
+ */
+export function ClinicFields({ c, set, setAddr, autoFocus, kind = 'unidade' }: {
   c: any; set: (k: string, v: unknown) => void; setAddr: (k: string, v: string) => void; autoFocus?: boolean;
+  kind?: 'clinica' | 'unidade';
 }) {
+  const unit = kind === 'unidade';
   return (
     <div className="form-grid">
-      <Field className="col-6" label="Nome fantasia *" hint="Aparece no menu e nos documentos exportados."><Input autoFocus={autoFocus} value={c.name ?? ''} onChange={(e) => set('name', e.target.value)} required /></Field>
+      <Field className="col-6" label={unit ? 'Nome da unidade *' : 'Nome da clínica *'}
+        hint={unit ? 'Aparece no menu do Sistema, na troca de unidade e nos documentos exportados.' : 'Aparece no Workspace e identifica a clínica.'}>
+        <Input autoFocus={autoFocus} value={c.name ?? ''} onChange={(e) => set('name', e.target.value)} required />
+      </Field>
       <Field className="col-6" label="Razão social"><Input value={c.legalName ?? ''} onChange={(e) => set('legalName', e.target.value)} /></Field>
-      <Field className="col-4" label="CNPJ"><Input value={c.cnpj ?? ''} onChange={(e) => set('cnpj', e.target.value)} /></Field>
+      <Field className="col-4" label={unit ? 'CNPJ da unidade' : 'CNPJ'} hint={unit ? 'Se a unidade for filial com CNPJ próprio.' : undefined}>
+        <Input value={c.cnpj ?? ''} onChange={(e) => set('cnpj', e.target.value)} />
+      </Field>
       <Field className="col-4" label="Telefone"><Input value={c.phone ?? ''} inputMode="tel" onChange={(e) => set('phone', maskPhone(e.target.value))} /></Field>
       <Field className="col-4" label="E-mail"><Input type="email" value={c.email ?? ''} onChange={(e) => set('email', e.target.value)} /></Field>
       <Field className="col-8" label="Responsável técnico"><Input value={c.techLeadName ?? ''} onChange={(e) => set('techLeadName', e.target.value)} /></Field>
@@ -132,11 +142,13 @@ export function ClinicFields({ c, set, setAddr, autoFocus }: {
       <Field className="col-4" label="Bairro"><Input value={c.address?.district ?? ''} onChange={(e) => setAddr('district', e.target.value)} /></Field>
       <Field className="col-6" label="Cidade"><Input value={c.address?.city ?? ''} onChange={(e) => setAddr('city', e.target.value)} /></Field>
       <Field className="col-2" label="UF"><Input value={c.address?.state ?? ''} maxLength={2} onChange={(e) => setAddr('state', e.target.value.toUpperCase())} /></Field>
-      <Field className="col-12" label="Base legal para lembretes de consulta"
-        hint="Decisão da clínica (controlador). O Fichaclin apenas registra a escolha.">
-        <Select value={c.reminderLegalBasis ?? ''} onChange={(e) => set('reminderLegalBasis', e.target.value || null)}
-          options={[['', 'Não definido'], ['tutela_saude', 'Tutela da saúde (parte do atendimento)'], ['consentimento', 'Consentimento do paciente']]} />
-      </Field>
+      {unit && (
+        <Field className="col-12" label="Base legal para lembretes de consulta"
+          hint="Decisão da clínica (controlador). O Fichaclin apenas registra a escolha.">
+          <Select value={c.reminderLegalBasis ?? ''} onChange={(e) => set('reminderLegalBasis', e.target.value || null)}
+            options={[['', 'Não definido'], ['tutela_saude', 'Tutela da saúde (parte do atendimento)'], ['consentimento', 'Consentimento do paciente']]} />
+        </Field>
+      )}
     </div>
   );
 }
@@ -246,7 +258,7 @@ function ClinicIdentityCard({ clinicId, clinicName, accentColor, hasLogo: initia
   }
 
   return (
-    <Card title="Identidade visual da clínica">
+    <Card title="Identidade visual da unidade">
       <div className="stack" style={{ gap: 16 }}>
         <p className="subtle">
           Vale para toda a equipe: aparece no menu e nos prontuários exportados e impressos. Não muda as cores da
@@ -268,7 +280,7 @@ function ClinicIdentityCard({ clinicId, clinicName, accentColor, hasLogo: initia
               <h3>Logotipo</h3>
               <div className="row" style={{ alignItems: 'center' }}>
                 <div className="logo-preview">
-                  {logoUrl ? <img src={logoUrl} alt="Logotipo atual da clínica" /> : hasLogo ? 'Carregando…' : 'Sem logotipo'}
+                  {logoUrl ? <img src={logoUrl} alt="Logotipo atual da unidade" /> : hasLogo ? 'Carregando…' : 'Sem logotipo'}
                 </div>
                 <div className="stack" style={{ gap: 6 }}>
                   <span className="subtle">PNG, JPEG ou WebP, até 512 KB. Fundo transparente fica melhor.</span>
@@ -286,7 +298,7 @@ function ClinicIdentityCard({ clinicId, clinicName, accentColor, hasLogo: initia
 
             <div className="stack" style={{ gap: 8 }}>
               <h3>Cor da marca</h3>
-              <div className="swatches" role="group" aria-label="Cor da marca da clínica">
+              <div className="swatches" role="group" aria-label="Cor da marca da unidade">
                 {CLINIC_COLORS.map((color) => (
                   <button key={color.key} type="button" className="swatch" aria-pressed={brandKey === color.key} disabled={!canBrand || busy === 'color'}
                     onClick={() => setBrandColor(color.key)}>
@@ -303,7 +315,7 @@ function ClinicIdentityCard({ clinicId, clinicName, accentColor, hasLogo: initia
         <ErrorAlert error={error} />
       </div>
       {confirmRemove && (
-        <ConfirmDialog title="Remover logotipo" message="O menu e os documentos exportados voltam a mostrar o nome da clínica."
+        <ConfirmDialog title="Remover logotipo" message="O menu e os documentos exportados voltam a mostrar o nome da unidade."
           confirmLabel="Remover" danger busy={busy === 'remove'} onConfirm={removeLogo} onCancel={() => setConfirmRemove(false)} />
       )}
     </Card>

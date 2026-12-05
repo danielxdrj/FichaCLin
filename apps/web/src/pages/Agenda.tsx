@@ -131,7 +131,7 @@ export function AgendaPage() {
     <>
       <PageHead
         title="Agenda"
-        subtitle="Consultas, retornos e compromissos do consultório."
+        subtitle="Consultas, retornos e compromissos da unidade."
         actions={writable && <Button variant="primary" icon="calendarPlus" onClick={() => openNew()}>Novo compromisso</Button>}
       />
 

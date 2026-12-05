@@ -75,7 +75,7 @@ export function WorkspacePeoplePage() {
   const clinicId = data?.clinics.find((c) => c.id === params.get('clinica'))?.id
     ?? data?.clinics.find((c) => selected?.access.some((a) => a.clinicId === c.id && a.active))?.id
     ?? data?.clinics[0]?.id ?? '';
-  const clinicName = (id: string) => data?.clinics.find((c) => c.id === id)?.name ?? 'Clínica';
+  const clinicName = (id: string) => data?.clinics.find((c) => c.id === id)?.name ?? 'Unidade';
   const several = (data?.clinics.length ?? 0) > 1;
 
   function select(key: 'pessoa' | 'clinica', value: string) {
@@ -108,7 +108,7 @@ export function WorkspacePeoplePage() {
   return (
     <>
       <PageHead title="Usuários e acessos"
-        subtitle="Quem trabalha em cada clínica da conta, com qual função e quais áreas. Novas pessoas entram por convite e criam a própria senha."
+        subtitle="Quem trabalha em cada unidade da clínica, com qual função e quais áreas. Novas pessoas entram por convite e criam a própria senha."
         actions={writable && <Button variant="primary" icon="userPlus" onClick={() => setInviting(true)}>Convidar pessoa</Button>} />
       <ErrorAlert error={error} />
       {!data ? <Skeleton rows lines={5} /> : (
@@ -120,7 +120,7 @@ export function WorkspacePeoplePage() {
               </div>
               <div className="table-wrap">
                 <table className="table" aria-label="Convites pendentes">
-                  <thead><tr><th>E-mail</th>{several && <th>Clínica</th>}<th>Função</th><th>Válido até</th><th><span className="sr-only">Ações</span></th></tr></thead>
+                  <thead><tr><th>E-mail</th>{several && <th>Unidade</th>}<th>Função</th><th>Válido até</th><th><span className="sr-only">Ações</span></th></tr></thead>
                   <tbody>
                     {data.invitations.map((i) => (
                       <tr key={i.id}>
@@ -190,7 +190,7 @@ export function WorkspacePeoplePage() {
                 </div>
               )}
               {data.limits.maxUsers !== null && (
-                <p className="subtle" style={{ marginTop: 10 }}>O plano permite até {data.limits.maxUsers} pessoas por clínica, contando os convites em aberto.</p>
+                <p className="subtle" style={{ marginTop: 10 }}>O plano permite até {data.limits.maxUsers} pessoas por unidade, contando os convites em aberto.</p>
               )}
             </div>
 
@@ -249,7 +249,7 @@ function PersonDetail({ person, data, clinicId, isSelf, writable, busy, onClinic
     onConfirm({
       title: 'Tirar o acesso', label: 'Tirar o acesso', danger: true,
       message: isSelf
-        ? `Você deixa de atender em ${target?.name}. Como Master, continua administrando a clínica pelo Workspace.`
+        ? `Você deixa de atender em ${target?.name}. Como Master, continua administrando a unidade pelo Workspace.`
         : `${person.name} deixa de acessar ${target?.name}. O histórico e a auditoria são mantidos, e é possível liberar de novo depois.`,
       run: async () => onSave({ role: current.role, permissions: current.permissions, active: false }, 'Acesso retirado.', targetId),
     });
@@ -287,23 +287,23 @@ function PersonDetail({ person, data, clinicId, isSelf, writable, busy, onClinic
         </div>
         {person.master && (
           <p className="subtle">
-            Como Master, {isSelf ? 'você administra' : 'administra'} todas as clínicas da conta pelo Workspace. A função abaixo define
+            Como Master, {isSelf ? 'você administra' : 'administra'} todas as unidades da clínica pelo Workspace. A função abaixo define
             só o atendimento: sem função, {isSelf ? 'você não vê' : 'não vê'} dados de pacientes. <Link to="/workspace/masters">Ver Masters</Link>
           </p>
         )}
         {data.clinics.length > 1 && (
           <div>
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
-              <h3>Clínicas que {isSelf ? 'você acessa' : 'acessa'}</h3>
+              <h3>Unidades que {isSelf ? 'você acessa' : 'acessa'}</h3>
               <span className="subtle">{activeCount} de {data.clinics.length}</span>
             </div>
             <p className="subtle">
-              Marque só as clínicas em que {isSelf ? 'você trabalha' : 'a pessoa trabalha'}: o mesmo login vale em todas as marcadas.
+              Marque só as unidades em que {isSelf ? 'você trabalha' : 'a pessoa trabalha'}: o mesmo login vale em todas as marcadas.
               {activeCount > 1
-                ? ` No Sistema, ${isSelf ? 'você troca' : 'ela troca'} de clínica pelo botão Trocar consultório.`
-                : ' Com duas ou mais marcadas, o Sistema mostra o botão Trocar consultório.'}
+                ? ` No Sistema, ${isSelf ? 'você troca' : 'ela troca'} de unidade pelo botão Trocar unidade.`
+                : ' Com duas ou mais marcadas, o Sistema mostra o botão Trocar unidade.'}
             </p>
-            <div className="clinic-access-list" role="list" aria-label={`Clínicas de ${person.name}`}>
+            <div className="clinic-access-list" role="list" aria-label={`Unidades de ${person.name}`}>
               {data.clinics.map((c) => {
                 const a = person.access.find((x) => x.clinicId === c.id);
                 const on = Boolean(a?.active);
@@ -332,9 +332,9 @@ function PersonDetail({ person, data, clinicId, isSelf, writable, busy, onClinic
           <div style={{ flex: 1 }}>
             <strong>Atende em {clinic?.name}</strong>
             <p className="subtle">
-              {active ? 'Entra no Sistema desta clínica com a função e as áreas abaixo.'
-                : writable ? 'Sem acesso ao Sistema desta clínica. Ligue para escolher a função e as áreas.'
-                : 'Sem acesso ao Sistema desta clínica. Com a conta em somente leitura, não é possível liberar novos acessos.'}
+              {active ? 'Entra no Sistema desta unidade com a função e as áreas abaixo.'
+                : writable ? 'Sem acesso ao Sistema desta unidade. Ligue para escolher a função e as áreas.'
+                : 'Sem acesso ao Sistema desta unidade. Com a conta em somente leitura, não é possível liberar novos acessos.'}
             </p>
           </div>
           {data.clinics.length === 1 && (
@@ -384,7 +384,7 @@ function PersonDetail({ person, data, clinicId, isSelf, writable, busy, onClinic
               })}
             </div>
             <p className="subtle" style={{ marginTop: 10 }}>
-              Gerenciar pessoas, dados da clínica, auditoria e o acesso do suporte não são áreas da função: são de quem é Master da conta.
+              Gerenciar pessoas, dados da clínica e das unidades, auditoria e o acesso do suporte não são áreas da função: são de quem é Master da conta.
             </p>
           </div>
         </>
@@ -407,7 +407,7 @@ function InviteModal({ clinics, roles, defaultClinic, onClose, onCreated }: {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const clinicName = clinics.find((c) => c.id === clinicId)?.name ?? 'a clínica';
+  const clinicName = clinics.find((c) => c.id === clinicId)?.name ?? 'a unidade';
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -455,7 +455,7 @@ function InviteModal({ clinics, roles, defaultClinic, onClose, onCreated }: {
     <Modal title="Convidar pessoa" onClose={onClose} closeOnBackdrop={false}>
       <form className="stack" onSubmit={submit}>
         {clinics.length > 1 && (
-          <Field label="Clínica" hint="Depois do aceite, dá para liberar outras clínicas da conta sem novo convite.">
+          <Field label="Unidade" hint="Depois do aceite, dá para liberar outras unidades da clínica sem novo convite.">
             <Select value={clinicId} onChange={(e) => setClinicId(e.target.value)} options={clinics.map((c) => [c.id, c.name] as [string, string])} />
           </Field>
         )}
