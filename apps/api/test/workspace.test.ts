@@ -435,7 +435,6 @@ describe('Entrada: cadastro só da pessoa, modo visualização e cadastro da cl�
     expect(overview.account).toMatchObject({ plan: null, trialEndsAt: null, writable: false });
     // O teste não começa sem a clínica, nem pelo caminho antigo.
     expect((await session.call('POST', `/api/workspace/accounts/${accountId}/plan`, { plan: 'max' })).status).toBe(409);
-    expect((await session.call('POST', `/api/workspace/accounts/${accountId}/subscription/request`, { plan: 'max' })).status).toBe(409);
   });
 
   it('cadastrar a clínica no modo teste cria a 1ª unidade com os mesmos dados e começa o teste', async () => {

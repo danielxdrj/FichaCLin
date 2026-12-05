@@ -28,7 +28,8 @@ export function WorkspaceOverviewPage() {
     suspended: planRequired ? ['warn', 'Aguardando a escolha do plano']
       : trialExpired ? ['bad', 'Teste encerrado (somente leitura)']
       : account.suspensionReason === 'canceled' ? ['bad', 'Cancelada (somente leitura)']
-      : ['bad', 'Suspensa por inadimplência (somente leitura)'],
+      : account.suspensionReason === 'nonpayment' ? ['bad', 'Suspensa por falta de pagamento (somente leitura)']
+      : ['bad', 'Suspensa (somente leitura)'],
   };
   const [tone, text] = status[account.billingStatus];
   const responsible = masters.find((m) => m.responsible);
@@ -101,9 +102,11 @@ export function WorkspaceOverviewPage() {
                 <><dt>Teste grátis</dt><dd>{account.trialDaysLeft === 0 ? 'Termina hoje' : `Faltam ${account.trialDaysLeft} ${account.trialDaysLeft === 1 ? 'dia' : 'dias'}`}, até {formatDateTime(account.trialEndsAt)}</dd></>
               )}
               {trialExpired && account.trialEndsAt && (<><dt>Teste encerrado em</dt><dd>{formatDateTime(account.trialEndsAt)}</dd></>)}
-              {account.periodEnd && (<><dt>{account.cancelAtPeriodEnd ? 'Termina em' : 'Próxima renovação'}</dt><dd>{formatDate(account.periodEnd)}</dd></>)}
+              {account.periodStart && new Date(account.periodStart).getTime() > Date.now() && !account.cancelAtPeriodEnd
+                ? (<><dt>Primeira cobrança</dt><dd>{formatDate(account.periodStart)}, no fim do teste grátis</dd></>)
+                : account.periodEnd && (<><dt>{account.cancelAtPeriodEnd ? 'Termina em' : 'Próxima renovação'}</dt><dd>{formatDate(account.periodEnd)}</dd></>)}
               {account.pendingPlan && (<><dt>Troca agendada</dt><dd>Plano {PLAN_LABEL[account.pendingPlan] ?? account.pendingPlan} a partir de {formatDate(account.periodEnd)}</dd></>)}
-              {account.subscriptionRequested && (<><dt>Pedido de assinatura</dt><dd>Enviado; aguardando a ativação</dd></>)}
+              {account.paymentFailed && (<><dt>Pagamento</dt><dd><Status tone="warn">Recusado: troque o cartão</Status></dd></>)}
               <dt>Responsável</dt><dd>{responsible ? `${responsible.name}${account.responsible ? ' (você)' : ''}` : '—'}</dd>
             </dl>
             <p className="subtle" style={{ marginTop: 12 }}>O plano e a assinatura são da conta e valem para todas as unidades.</p>
@@ -121,7 +124,7 @@ export function WorkspaceOverviewPage() {
             <div className="row wrap" style={{ marginTop: 12 }}>
               {planRequired
                 ? account.responsible && <Link className="btn btn-sm btn-primary" to="/workspace/plano">Escolher o plano</Link>
-                : account.billingStatus !== 'active' && account.responsible && !account.subscriptionRequested
+                : account.billingStatus !== 'active' && account.suspensionReason !== 'nonpayment' && account.responsible
                   ? <Link className="btn btn-sm btn-primary" to="/workspace/plano">Assinar agora</Link>
                   : <Link className="btn btn-sm" to="/workspace/plano">Plano e assinatura</Link>}
               {clinics[0] && <Link className="btn btn-sm btn-ghost" to={`/workspace/unidades/${clinics[0].id}/exportar`}>Exportar os dados</Link>}

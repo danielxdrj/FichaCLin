@@ -1126,3 +1126,15 @@ a.trial-pill:hover { text-decoration: none; border-color: var(--neutral-border-s
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
   .spinner { animation: none; }
 }
+
+/* Pagamento: cartão, cartões de teste e etapas do checkout */
+.card-number { position: relative; }
+.card-number .input { padding-right: 120px; }
+.card-brand { position: absolute; right: 12px; bottom: 0; height: 40px; display: flex; align-items: center; font-size: var(--fs-xs); font-weight: 650; color: var(--text-muted); pointer-events: none; }
+.card-safe { display: flex; align-items: center; gap: 6px; }
+.test-cards { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.test-cards .btn-link { font-variant-numeric: tabular-nums; }
+.checkout-steps { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; counter-reset: passo; flex-wrap: wrap; }
+.checkout-steps li { counter-increment: passo; display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text-muted); }
+.checkout-steps li::before { content: counter(passo); display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--brand-primary-soft); color: var(--brand-ink); font-size: var(--fs-xs); }
+.checkout-steps li:not(:last-child)::after { content: '›'; margin-left: 4px; color: var(--text-muted); }

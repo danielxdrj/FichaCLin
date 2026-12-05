@@ -27,11 +27,15 @@ export interface WorkspaceOverview {
     /** Conta em teste vigente ou ativa: suspensa não cria nem amplia acessos. */
     writable: boolean;
     /** Assinatura ativa: fim do ciclo mensal, troca de plano agendada e cancelamento pedido. */
+    /** Início do período pago (no futuro = assinou durante o teste; é a data da primeira cobrança). */
+    periodStart: string | null;
     periodEnd: string | null;
     pendingPlan: string | null;
     cancelAtPeriodEnd: boolean;
-    /** Há um pedido de assinatura à espera da ativação pela equipe do Fichaclin. */
-    subscriptionRequested: boolean;
+    /** Forma de cobrança: cartão (automática) ou manual (contas antigas, ativadas pela equipe). */
+    collection: 'card' | 'manual';
+    /** Há fatura recusada (à espera de nova tentativa ou já não paga): pede a troca do cartão. */
+    paymentFailed: boolean;
     /** Clínicas incluídas no plano e valor mensal de cada adicional (null = sob consulta). */
     includedClinics: number;
     additionalClinicPriceCents: number | null;
@@ -107,6 +111,7 @@ export function WorkspaceLayout() {
   // Conta que ainda não escolheu o plano: nada é gravado até o responsável pela assinatura escolher.
   const planRequired = suspended && acc?.suspensionReason === 'plan_required';
   const canceled = suspended && acc?.suspensionReason === 'canceled';
+  const nonpayment = suspended && acc?.suspensionReason === 'nonpayment';
   const days = acc?.trialDaysLeft ?? null;
   const trialEnding = acc?.billingStatus === 'trial' && days !== null && days <= 2;
   const trialText = trialEnded ? 'Teste encerrado'
@@ -172,10 +177,26 @@ export function WorkspaceLayout() {
             {acc?.responsible && <><span className="spacer" /><NavLink to="/workspace/plano">Assinar de novo</NavLink></>}
           </div>
         )}
-        {suspended && !trialEnded && !planRequired && !canceled && (
+        {nonpayment && (
           <div className="notice-bar danger" role="alert">
             <Icon name="lock" size={16} />
-            <span><strong>Conta suspensa por inadimplência.</strong> As unidades ficam em somente leitura; tirar acessos continua possível.</span>
+            <span><strong>Conta suspensa por falta de pagamento.</strong> As unidades ficam em somente leitura; tirar acessos continua possível.
+              {acc?.responsible ? ' Troque o cartão para regularizar na hora.' : ' Quem responde pela assinatura regulariza.'}</span>
+            {acc?.responsible && pathname !== '/workspace/plano' && <><span className="spacer" /><NavLink to="/workspace/plano">Trocar o cartão</NavLink></>}
+          </div>
+        )}
+        {suspended && !trialEnded && !planRequired && !canceled && !nonpayment && (
+          <div className="notice-bar danger" role="alert">
+            <Icon name="lock" size={16} />
+            <span><strong>Conta suspensa.</strong> As unidades ficam em somente leitura; tirar acessos continua possível.</span>
+          </div>
+        )}
+        {!suspended && acc?.paymentFailed && (
+          <div className="notice-bar warning" role="alert">
+            <Icon name="alert" size={16} />
+            <span><strong>Pagamento recusado.</strong>{' '}
+              {acc.responsible ? 'Uma nova tentativa é feita automaticamente; para pagar agora, troque o cartão.' : 'Avise quem responde pela assinatura.'}</span>
+            {acc.responsible && pathname !== '/workspace/plano' && <><span className="spacer" /><NavLink to="/workspace/plano">Trocar o cartão</NavLink></>}
           </div>
         )}
         {trialEnding && (

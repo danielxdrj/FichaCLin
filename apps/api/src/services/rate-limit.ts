@@ -27,6 +27,8 @@ export const RULES = {
   passwordForgotIp: { name: 'senha-esqueci-ip', limit: 10, windowMs: 60 * MIN },
   passwordForgotAccount: { name: 'senha-esqueci-conta', limit: 3, windowMs: 60 * MIN },
   passwordChange: { name: 'senha-troca', limit: 10, windowMs: 15 * MIN },
+  // Tentativas de cartão (assinar ou trocar): freia quem testa cartões em sequência.
+  cardAttempt: { name: 'cartao', limit: 10, windowMs: 15 * MIN },
   /** Uso de tokens enviados por link (redefinição de senha e convites). */
   tokenIp: { name: 'token-ip', limit: 30, windowMs: 60 * MIN },
   exportBulk: { name: 'exportacao-lote', limit: 5, windowMs: 10 * MIN },

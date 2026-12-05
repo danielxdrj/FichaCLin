@@ -28,6 +28,7 @@ import { WorkspaceMastersPage } from './pages/workspace/Masters';
 import { WorkspaceAccountPage } from './pages/workspace/Account';
 import { WorkspaceClinicPage, WorkspaceClinicsIndex } from './pages/workspace/Clinics';
 import { WorkspacePlanPage } from './pages/workspace/Plan';
+import { WorkspaceCheckoutPage } from './pages/workspace/Checkout';
 import { WorkspaceNewClinicPage } from './pages/workspace/NewClinic';
 import { WorkspaceClinicOnboardingPage } from './pages/workspace/ClinicOnboarding';
 import { PreviewApp } from './pages/preview/Preview';
@@ -129,6 +130,7 @@ export function App() {
           <Route path="pessoas" element={<WorkspacePeoplePage />} />
           <Route path="masters" element={<WorkspaceMastersPage />} />
           <Route path="plano" element={<WorkspacePlanPage />} />
+          <Route path="plano/assinar" element={<WorkspaceCheckoutPage />} />
           <Route path="conta/:tab?" element={<WorkspaceAccountPage />} />
           <Route path="*" element={<Navigate to="/workspace" replace />} />
         </Route>

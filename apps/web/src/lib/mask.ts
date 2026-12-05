@@ -44,3 +44,19 @@ export function maskCnpj(v: string): string {
     .replace(/\.(\d{3})(\d)/, '.$1/$2')
     .replace(/(\d{4})(\d)/, '$1-$2');
 }
+
+/** Dígitos verificadores do CNPJ (a API confere de novo). */
+export function isValidCnpj(v: string): boolean {
+  const d = digits(v);
+  if (d.length !== 14 || /^(\d)\1{13}$/.test(d)) return false;
+  const calc = (len: number) => {
+    const w = len === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const r = w.reduce((acc, x, i) => acc + Number(d[i]) * x, 0) % 11;
+    return r < 2 ? 0 : 11 - r;
+  };
+  return calc(12) === Number(d[12]) && calc(13) === Number(d[13]);
+}
+
+/** CPF enquanto tiver até 11 números; depois, CNPJ. */
+export const maskDocument = (v: string) => (digits(v).length <= 11 ? maskCpfInput(v) : maskCnpj(v));
+export const isValidDocument = (v: string) => isValidCpf(v) || isValidCnpj(v);

@@ -1,4 +1,5 @@
 import type { FastifyBaseLogger } from 'fastify';
+import { runInvoiceCharges } from './billing.js';
 import { SITE_CONTACT_RETENTION_DAYS } from './site-contacts.js';
 import { getPool } from '../db/pool.js';
 import { config } from '../config.js';
@@ -128,7 +129,8 @@ export function startJobs(log: FastifyBaseLogger): void {
   const tick = () => {
     void runTrialExpiration(log);
     void runTrialReminders(log);
-    void runSubscriptionCycles(log);
+    // A virada do ciclo cria a fatura da mensalidade; a cobrança vem logo depois.
+    void runSubscriptionCycles(log).then(() => runInvoiceCharges(log));
     void runSiteContactPurge(log);
   };
   tick();
