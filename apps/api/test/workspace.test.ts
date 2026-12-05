@@ -409,3 +409,75 @@ describe('Clínicas da conta e acesso por clínica', () => {
     });
   });
 });
+
+describe('Entrada: cadastro só da pessoa, modo visualização e cadastro da clínica no plano', () => {
+  const clinic = {
+    name: 'Rede Entrada Fictícia', legalName: 'Rede Entrada Fictícia Ltda', cnpj: '11.222.333/0001-81', phone: '(21) 3333-4444',
+    email: 'contato.entrada@dev.fichaclin.test', techLeadName: 'Dra. Fictícia Entrada', techLeadCro: 'CRO-RJ 00002',
+    address: { cep: '26500-000', street: 'Rua Fictícia', number: '10', district: 'Centro', city: 'Nilópolis', state: 'rj' },
+  };
+
+  async function signupOnly(email: string, cro?: string) {
+    const r = await h.anon('POST', '/api/auth/signup', { name: 'Pessoa Entrada', email, password: PASSWORD, cro, plan: 'max', acceptTerms: true });
+    expect(r.status).toBe(201);
+    const session = h.session(cookieOf(r));
+    const me = (await session.call('GET', '/api/auth/me')).body;
+    return { session, me, accountId: me.masterOf[0].accountId as string };
+  }
+
+  it('o cadastro cria só a pessoa e a conta: sem unidade, sem plano e sem teste', async () => {
+    const { session, me, accountId } = await signupOnly('entrada.visual@dev.fichaclin.test');
+    expect(me.clinics).toEqual([]);
+    expect(me.current).toBeNull();
+    expect(me.masterOf[0]).toMatchObject({ planPending: true });
+    const overview = (await session.call('GET', `/api/workspace/accounts/${accountId}`)).body;
+    expect(overview.clinics).toEqual([]);
+    expect(overview.account).toMatchObject({ plan: null, trialEndsAt: null, writable: false });
+    // O teste não começa sem a clínica, nem pelo caminho antigo.
+    expect((await session.call('POST', `/api/workspace/accounts/${accountId}/plan`, { plan: 'max' })).status).toBe(409);
+    expect((await session.call('POST', `/api/workspace/accounts/${accountId}/subscription/request`, { plan: 'max' })).status).toBe(409);
+  });
+
+  it('cadastrar a clínica no modo teste cria a 1ª unidade com os mesmos dados e começa o teste', async () => {
+    const { session, accountId } = await signupOnly('entrada.teste@dev.fichaclin.test');
+    const url = `/api/workspace/accounts/${accountId}/onboarding`;
+    // CNPJ com dígito errado, telefone sem DDD e CRO do responsável faltando são recusados.
+    expect((await session.call('POST', url, { plan: 'max', mode: 'trial', clinic: { ...clinic, cnpj: '11.222.333/0001-82' } })).status).toBe(400);
+    expect((await session.call('POST', url, { plan: 'max', mode: 'trial', clinic: { ...clinic, phone: '3333-4444' } })).status).toBe(400);
+    expect((await session.call('POST', url, { plan: 'max', mode: 'trial', clinic: { ...clinic, techLeadCro: '' } })).status).toBe(400);
+    // Atender como dentista exige o CRO da pessoa.
+    expect((await session.call('POST', url, { plan: 'max', mode: 'trial', attends: true, clinic })).status).toBe(400);
+
+    const r = await session.call('POST', url, { plan: 'max', mode: 'trial', unitName: 'Unidade Entrada Centro', clinic: { ...clinic, cnpj: '11222333000181' } });
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ ok: true, mode: 'trial', plan: 'max' });
+    expect(r.body.trialEndsAt).toBeTruthy();
+    const overview = (await session.call('GET', `/api/workspace/accounts/${accountId}`)).body;
+    expect(overview.account).toMatchObject({ name: 'Rede Entrada Fictícia', plan: 'max', billingStatus: 'trial', clinicComplete: true, writable: true });
+    expect(overview.clinics.map((c: any) => c.name)).toEqual(['Unidade Entrada Centro']);
+    expect((await session.call('GET', `/api/workspace/accounts/${accountId}/clinic`)).body).toMatchObject({ cnpj: '11.222.333/0001-81', address: { state: 'RJ' } });
+    const unit = (await owner.query('SELECT cnpj, tech_lead_cro FROM clinics WHERE id = $1', [r.body.clinicId])).rows[0];
+    expect(unit).toEqual({ cnpj: '11.222.333/0001-81', tech_lead_cro: 'CRO-RJ 00002' });
+    expect((await owner.query('SELECT count(*)::int AS n FROM anamnesis_templates WHERE clinic_id = $1', [r.body.clinicId])).rows[0].n).toBe(1);
+    // Uma vez só: outra unidade é pelo Cadastrar unidade.
+    expect((await session.call('POST', url, { plan: 'max', mode: 'trial', clinic })).status).toBe(409);
+  });
+
+  it('no modo assinar a clínica é cadastrada, mas o plano fica para o pagamento', async () => {
+    const { session, accountId } = await signupOnly('entrada.assinar@dev.fichaclin.test', 'CRO-RJ 00003');
+    const r = await session.call('POST', `/api/workspace/accounts/${accountId}/onboarding`, { plan: 'simples', mode: 'subscribe', attends: true, clinic });
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ mode: 'subscribe', trialEndsAt: null });
+    const overview = (await session.call('GET', `/api/workspace/accounts/${accountId}`)).body;
+    expect(overview.account).toMatchObject({ plan: null, writable: false });
+    expect(overview.clinics).toHaveLength(1);
+    // Quem atende entra como dentista na unidade.
+    expect((await session.call('GET', '/api/auth/me')).body.clinics.map((c: any) => [c.id, c.role])).toEqual([[r.body.clinicId, 'dentist']]);
+  });
+
+  it('só o responsável pela assinatura cadastra a clínica', async () => {
+    const { accountId } = await signupOnly('entrada.dona@dev.fichaclin.test');
+    const other = await signupOnly('entrada.outra@dev.fichaclin.test');
+    expect((await other.session.call('POST', `/api/workspace/accounts/${accountId}/onboarding`, { plan: 'max', mode: 'trial', clinic })).status).toBe(404);
+  });
+});

@@ -34,3 +34,13 @@ export function isValidCpf(v: string): boolean {
   };
   return calc(9) === Number(d[9]) && calc(10) === Number(d[10]);
 }
+
+/** 00.000.000/0000-00 enquanto digita. */
+export function maskCnpj(v: string): string {
+  const d = v.replace(/\D/g, '').slice(0, 14);
+  return d
+    .replace(/^(\d{2})(\d)/, '$1.$2')
+    .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
+    .replace(/\.(\d{3})(\d)/, '.$1/$2')
+    .replace(/(\d{4})(\d)/, '$1-$2');
+}

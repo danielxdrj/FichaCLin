@@ -41,15 +41,3 @@ export function lastAccount(): string | null {
 export function rememberAccount(accountId: string) {
   write(ACCOUNT_KEY, accountId);
 }
-
-const FIRST_CLINIC_KEY = 'fichaclin-primeira-clinica-adiada';
-
-/** A pessoa já viu (ou adiou) o cadastro da 1ª clínica desta conta: o Workspace não abre a tela sozinho de novo. */
-export function firstClinicDeferred(clinicId: string): boolean {
-  return (read(FIRST_CLINIC_KEY) ?? '').split(',').includes(clinicId);
-}
-
-export function deferFirstClinic(clinicId: string) {
-  if (firstClinicDeferred(clinicId)) return;
-  write(FIRST_CLINIC_KEY, [...(read(FIRST_CLINIC_KEY) ?? '').split(',').filter(Boolean), clinicId].slice(-20).join(','));
-}

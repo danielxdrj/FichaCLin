@@ -4,6 +4,7 @@ import { api, post } from '../lib/api';
 import { PLAN_LABEL } from '../lib/format';
 import { formatPrice, planFromSearch, usePlanCatalog, type PlanKey } from '../lib/plans';
 import { useSession } from '../lib/session';
+import { rememberArea } from '../lib/area';
 import { Button, ErrorAlert, Field, Input, Modal, PasswordInput, usePageTitle } from '../components/ui';
 import { AuthFrame } from './Login';
 
@@ -48,11 +49,12 @@ const PLAN_PITCH: Record<PlanKey, string> = {
 };
 
 /**
- * Cadastro de quem contrata: a pessoa vira Master (responsável pela assinatura) da conta, com a 1ª clínica.
- * - O plano vem escolhido no link do site (`?plano=`): o teste grátis começa aqui. Sem ele, a pessoa escolhe o
- *   plano no primeiro acesso ("Escolha o seu plano") e o teste começa lá.
- * - "Você também atende pacientes?": quem atende informa o CRO e entra como dentista; quem só administra fica
- *   Master, sem acesso aos prontuários.
+ * Cadastro de quem contrata: só os dados da PESSOA. Ela vira Master (responsável pela assinatura) de uma conta
+ * ainda sem plano e sem clínica cadastrada, e entra no Sistema em modo visualização (exemplos).
+ * - O plano pode vir escolhido no link do site (`?plano=`, `&assinar=1`): depois do cadastro, a pessoa vai direto
+ *   aos planos, com ele marcado. O teste grátis e a assinatura começam no cadastro da clínica.
+ * - "Você também atende pacientes?": quem atende informa o CRO e, ao cadastrar a clínica, pode entrar como
+ *   dentista; quem só administra fica Master, sem acesso aos prontuários.
  */
 export function SignupPage() {
   usePageTitle('Criar conta');
@@ -64,7 +66,7 @@ export function SignupPage() {
   // Botão "Assinar agora" do site: depois do cadastro, a tela do plano abre a confirmação do pedido de assinatura.
   const subscribe = plan !== null && new URLSearchParams(search).get('assinar') === '1';
   const [attends, setAttends] = useState<boolean | null>(null);
-  const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '', clinicName: '', cro: '' });
+  const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '', cro: '' });
   const [accept, setAccept] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -79,12 +81,13 @@ export function SignupPage() {
     setBusy(true);
     try {
       await post('/auth/signup', {
-        name: form.name, email: form.email, password: form.password, clinicName: form.clinicName,
-        attends, cro: attends ? form.cro : null, plan, acceptTerms: accept,
+        name: form.name, email: form.email, password: form.password,
+        attends, cro: attends ? form.cro : null, acceptTerms: accept,
       });
-      // A conta já nasceu com o plano: tira a escolha do endereço para a entrada seguir o caminho normal.
-      // Quem veio para assinar leva o plano escolhido até Workspace · Plano e assinatura.
-      if (plan) navigate(subscribe ? `/cadastro?plano=${plan}&assinar=1` : '/cadastro', { replace: true });
+      // Com o plano escolhido no site, a entrada leva aos planos (com ele marcado); sem, ao modo visualização
+      // (o navegador pode lembrar o Workspace de outra pessoa que entrou antes nele).
+      rememberArea(plan ? 'workspace' : 'sistema');
+      navigate(plan ? `/cadastro?plano=${plan}${subscribe ? '&assinar=1' : ''}` : '/', { replace: true });
       await refresh();
     } catch (err) {
       setError(err);
@@ -97,16 +100,15 @@ export function SignupPage() {
       <div className="intro">
         <h1>{subscribe ? 'Assine o Fichaclin' : plan ? 'Comece o teste grátis' : 'Crie a sua conta'}</h1>
         <p>
-          {subscribe ? `Crie a conta e confirme o pedido de assinatura do plano ${PLAN_LABEL[plan]}. Os ${catalog?.trialDays ?? 7} dias grátis continuam valendo e nada é cobrado agora.`
-            : plan ? `${catalog?.trialDays ?? 7} dias no plano ${PLAN_LABEL[plan]}, sem cartão.`
-            : 'Ao entrar, você escolhe o plano e começa o teste grátis, sem cartão.'}{' '}
+          {subscribe ? `Crie a sua conta. Em seguida, você cadastra a clínica e assina o plano ${PLAN_LABEL[plan]}.`
+            : plan ? `Crie a sua conta. Em seguida, você cadastra a clínica e começa ${catalog?.trialDays ?? 7} dias grátis no plano ${PLAN_LABEL[plan]}, sem cartão.`
+            : 'Ao entrar, você conhece o sistema com exemplos. Quando quiser começar, escolhe o plano e cadastra a clínica.'}{' '}
           Você será o Master da conta: quem administra a clínica e as unidades e responde pela assinatura.
         </p>
       </div>
       <form className="stack" onSubmit={submit}>
         <Field label="Seu nome completo"><Input value={form.name} onChange={(e) => set('name', e.target.value)} autoComplete="name" required autoFocus /></Field>
         <Field label="E-mail profissional"><Input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} autoComplete="username" required /></Field>
-        <Field label="Nome da clínica"><Input value={form.clinicName} onChange={(e) => set('clinicName', e.target.value)} autoComplete="organization" required /></Field>
         {plan && (
           <fieldset className="choice-group">
             <legend>Plano</legend>
@@ -132,7 +134,7 @@ export function SignupPage() {
           <div className="choice-row">
             <label className={`choice${attends === true ? ' checked' : ''}`}>
               <input type="radio" className="sr-only" name="atende" checked={attends === true} onChange={() => setAttends(true)} />
-              <span className="choice-text"><strong>Sim, sou dentista</strong><small>Já entro atendendo na clínica.</small></span>
+              <span className="choice-text"><strong>Sim, sou dentista</strong><small>Também atendo nas unidades da clínica.</small></span>
             </label>
             <label className={`choice${attends === false ? ' checked' : ''}`}>
               <input type="radio" className="sr-only" name="atende" checked={attends === false} onChange={() => setAttends(false)} />
@@ -153,7 +155,7 @@ export function SignupPage() {
         </Field>
         <TermsCheck checked={accept} onChange={setAccept} />
         <ErrorAlert error={error} />
-        <Button type="submit" variant="primary" size="lg" block busy={busy} busyLabel="Criando a conta…">{subscribe ? 'Criar conta e assinar' : 'Criar conta e começar'}</Button>
+        <Button type="submit" variant="primary" size="lg" block busy={busy} busyLabel="Criando a conta…">{plan ? 'Criar conta e continuar' : 'Criar conta'}</Button>
       </form>
       <p className="auth-switch">Já usa o Fichaclin? <Link to="/">Entrar</Link></p>
     </AuthFrame>

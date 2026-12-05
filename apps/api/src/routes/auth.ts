@@ -205,10 +205,12 @@ export async function authRoutes(app: FastifyInstance) {
     },
   );
 
-  // Cadastro do cliente (contratação): cria a pessoa, a CONTA dela e o primeiro consultório, tudo numa transação.
-  // Quem contrata é o Master responsável pela assinatura (o banco cria esse vínculo).
-  // - Plano: vem escolhido do site ou da própria tela (`plan`). Com plano, o teste grátis de 7 dias começa agora.
-  //   Sem plano, a conta nasce parada (somente leitura) e o teste começa quando a pessoa escolher, no Workspace.
+  // Cadastro do cliente: cria a pessoa e a CONTA dela (a clínica), numa transação. Quem se cadastra é o Master
+  // responsável pela assinatura (o banco cria esse vínculo).
+  // - Sem `clinicName` (caminho das telas): a conta nasce sem unidade e sem plano, em modo visualização. A pessoa
+  //   escolhe o plano e, antes do teste ou da assinatura, cadastra a clínica (POST .../onboarding).
+  // - Com `clinicName` (caminho antigo, usado pela operação e pelos testes): cria também a 1ª unidade e, com plano,
+  //   já começa o teste grátis.
   // - "Você também atende?" (`attends`): quem atende informa o CRO e já entra como dentista do consultório; quem
   //   só administra fica Master, sem função de atendimento. Sem a resposta, vale o que o CRO indicar.
   app.post('/api/auth/signup', { preHandler: rateLimit(RULES.signupIp, (r) => r.ip) }, async (req, reply) => {
@@ -217,7 +219,7 @@ export async function authRoutes(app: FastifyInstance) {
         name: z.string().trim().min(3, 'Informe seu nome completo').max(120),
         email: emailSchema,
         password: passwordInput,
-        clinicName: z.string().trim().min(2, 'Informe o nome da clínica').max(120),
+        clinicName: z.string().trim().min(2, 'Informe o nome da clínica').max(120).optional().nullable(),
         cro: z.string().trim().max(30).optional().nullable(),
         attends: z.boolean().optional(),
         plan: z.enum(PLANS, { errorMap: () => ({ message: 'Escolha o plano Simples ou o Max' }) }).optional().nullable(),
@@ -228,7 +230,9 @@ export async function authRoutes(app: FastifyInstance) {
     if (problem) throw badRequest(problem);
     const attends = body.attends ?? Boolean(body.cro);
     if (attends && !body.cro) throw badRequest('Para atender como dentista, informe o seu CRO.');
-    const plan = body.plan ?? null;
+    const withUnit = Boolean(body.clinicName);
+    // Sem unidade não há teste: o plano escolhido no site só é lembrado pela tela (endereço).
+    const plan = withUnit ? body.plan ?? null : null;
     await assertLegalPublished();
     const exists = await getPool().query('SELECT 1 FROM users WHERE email = $1', [body.email]);
     if (exists.rowCount) throw conflict('Já existe uma conta com este e-mail. Entre com sua senha.');
@@ -251,9 +255,10 @@ export async function authRoutes(app: FastifyInstance) {
         await db.query<{ id: string }>(
           `INSERT INTO accounts (name, owner_user_id, plan, trial_ends_at)
            VALUES ($1, $2, $3, CASE WHEN $3::text IS NULL THEN NULL ELSE now() + make_interval(days => $4) END) RETURNING id`,
-          [body.clinicName, uid, plan, TRIAL_DAYS],
+          [body.clinicName || 'Nova clínica', uid, plan, TRIAL_DAYS],
         )
       ).rows[0].id;
+      if (!withUnit) return uid;
       await db.query(
         'INSERT INTO clinics (id, account_id, name, tech_lead_name, tech_lead_cro) VALUES ($1, $2, $3, $4, $5)',
         [clinicId, accountId, body.clinicName, body.name, body.cro || null],
@@ -273,7 +278,7 @@ export async function authRoutes(app: FastifyInstance) {
     });
     const sessionId = await startSession(reply, userId, req);
     // Quem atende já entra no consultório; quem só administra começa pelo workspace.
-    if (attends) await updateSession(sessionId, { clinicId });
+    if (attends && withUnit) await updateSession(sessionId, { clinicId });
     await securityEvent(req, userId, 'account.created', { via: 'signup' });
     reply.code(201);
     return { ok: true, trialDays: TRIAL_DAYS, attends, plan };

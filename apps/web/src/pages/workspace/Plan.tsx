@@ -107,15 +107,19 @@ export function WorkspacePlanPage() {
     load();
   }, [load]);
 
-  // Botão "Assinar agora" do site (ou do cadastro): chega com ?plano=…&assinar=1 e abre a confirmação uma vez.
+  // Botão "Assinar" do site (ou do cadastro da clínica): chega com ?plano=…&assinar=1. Conta sem unidade vai
+  // primeiro ao cadastro da clínica; as demais veem a confirmação (uma vez).
   const asked = useRef(false);
+  const noUnit = overview.clinics.length === 0;
   useEffect(() => {
     if (!sub || asked.current) return;
     const plan = planFromSearch(search);
     if (!plan || new URLSearchParams(search).get('assinar') !== '1') return;
     asked.current = true;
-    if (sub.responsible && sub.billingStatus !== 'active' && sub.request?.plan !== plan) setSubscribing(plan);
-  }, [sub, search]);
+    if (!sub.responsible || sub.billingStatus === 'active' || sub.request?.plan === plan) return;
+    if (noUnit && sub.suspensionReason === 'plan_required') navigate(`/workspace/clinica/cadastro?plano=${plan}&modo=assinar`, { replace: true });
+    else setSubscribing(plan);
+  }, [sub, search, noUnit, navigate]);
 
   if (!catalog || !sub) {
     const failed = catalogError ?? loadError;
@@ -123,7 +127,6 @@ export function WorkspacePlanPage() {
   }
 
   const { masters, clinics } = overview;
-  const firstIncomplete = Boolean(clinics[0] && !clinics[0].profileComplete);
   const responsibleName = masters.find((m) => m.responsible)?.name;
   const support = clinics[0] ? `/workspace/unidades/${clinics[0].id}/suporte` : null;
   const pending = sub.suspensionReason === 'plan_required';
@@ -158,16 +161,14 @@ export function WorkspacePlanPage() {
   const startTrial = (plan: PlanKey) => run(`trial:${plan}`, async () => {
     await post(`${base}/plan`, { plan });
     return `Teste grátis do plano ${label(plan)} iniciado`;
-  }).then((ok) => { if (ok) navigate(firstIncomplete ? '/workspace/primeira-clinica' : '/workspace'); });
+  }).then((ok) => { if (ok) navigate('/workspace'); });
 
   const subscribe = (plan: PlanKey) => run(`subscribe:${plan}`, async () => {
     await post(`${base}/subscription/request`, { plan });
     return 'Pedido de assinatura enviado';
   }).then((ok) => {
     setSubscribing(null);
-    // Contratou: o próximo passo é o cadastro da 1ª clínica, se ainda não foi feito (e a conta pode gravar).
-    if (ok && firstIncomplete && overview.account.writable) navigate('/workspace/primeira-clinica');
-    else if (search) navigate('/workspace/plano', { replace: true });
+    if (ok && search) navigate('/workspace/plano', { replace: true });
   });
 
   const askChange = (plan: PlanKey) => { setWhy({ reason: '', note: '' }); setChanging(plan); };
@@ -194,13 +195,18 @@ export function WorkspacePlanPage() {
       <Button variant={primary ? 'primary' : 'default'} disabled={busy !== null} onClick={() => setSubscribing(key)}>Assinar agora</Button>
     );
     if (pending) {
+      // Conta nova (sem unidade): os dois caminhos passam pelo cadastro da clínica.
+      const register = (mode: 'teste' | 'assinar') => () => navigate(`/workspace/clinica/cadastro?plano=${key}&modo=${mode}`);
       return (
         <>
-          <Button variant={suggested === key || (!suggested && key === 'max') ? 'primary' : 'default'} busy={busy === `trial:${key}`}
-            busyLabel="Iniciando o teste…" disabled={busy !== null} onClick={() => startTrial(key)}>
-            Testar {catalog!.trialDays} dias grátis
+          <Button variant={suggested === key || (!suggested && key === 'max') ? 'primary' : 'default'} disabled={busy !== null}
+            onClick={() => (noUnit ? register('assinar')() : setSubscribing(key))}>
+            Assinar
           </Button>
-          {subscribeButton(false)}
+          <Button variant="ghost" className="plan-trial" busy={busy === `trial:${key}`} busyLabel="Iniciando o teste…" disabled={busy !== null}
+            onClick={noUnit ? register('teste') : () => startTrial(key)}>
+            Você pode testar por {catalog!.trialDays} dias grátis, sem custo adicional
+          </Button>
         </>
       );
     }
@@ -226,7 +232,9 @@ export function WorkspacePlanPage() {
     <>
       <PageHead title={pending ? 'Escolha o seu plano' : 'Plano e assinatura'}
         subtitle={pending
-          ? `Comece com ${catalog.trialDays} dias grátis, sem cartão. O plano vale para todas as unidades da clínica.`
+          ? noUnit
+            ? `Assine direto ou teste ${catalog.trialDays} dias grátis, sem cartão. Em seguida, você cadastra a clínica. O plano vale para todas as unidades.`
+            : `Comece com ${catalog.trialDays} dias grátis, sem cartão. O plano vale para todas as unidades da clínica.`
           : 'O plano e a assinatura são da conta e valem para todas as unidades.'} />
       <div className="stack" style={{ gap: 20 }}>
         {!sub.responsible && (

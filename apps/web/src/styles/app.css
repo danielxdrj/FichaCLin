@@ -1019,6 +1019,7 @@ a.trial-pill:hover { text-decoration: none; border-color: var(--neutral-border-s
 .plan-list li.off, .plan-list li.off svg { color: var(--text-subtle); }
 .plan-actions { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
 .plan-actions:empty { display: none; }
+.plan-actions .plan-trial { white-space: normal; height: auto; min-height: 40px; line-height: 1.35; padding-block: 8px; text-align: center; }
 .plan-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-6); max-width: 880px; align-items: start; }
 
 .palette-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px; }
